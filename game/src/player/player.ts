@@ -35,6 +35,7 @@ export class Player {
   private facing = Math.PI; // começa de costas para a câmera
   private readonly prevPos = new THREE.Vector3();
   private readonly currPos = new THREE.Vector3();
+  private readonly spawn: THREE.Vector3;
 
   constructor(
     physics: Physics,
@@ -42,6 +43,7 @@ export class Player {
     spawn: THREE.Vector3,
     private readonly model: CharacterModel,
   ) {
+    this.spawn = spawn.clone();
     const { rapier: R, world } = physics;
     this.body = world.createRigidBody(
       R.RigidBodyDesc.kinematicPositionBased().setTranslation(spawn.x, spawn.y + FOOT_OFFSET, spawn.z),
@@ -130,10 +132,10 @@ export class Player {
     }
 
     // Caiu do mundo: volta para o ponto inicial
-    if (next.y < -50) {
-      this.body.setTranslation({ x: 0, y: 2, z: 0 }, true);
-      this.currPos.set(0, 2 - FOOT_OFFSET, 0);
-      this.prevPos.copy(this.currPos);
+    if (next.y < -1000) {
+      this.body.setTranslation({ x: this.spawn.x, y: this.spawn.y + FOOT_OFFSET, z: this.spawn.z }, true);
+      this.currPos.copy(this.spawn);
+      this.prevPos.copy(this.spawn);
       this.velocity.set(0, 0, 0);
     }
   }

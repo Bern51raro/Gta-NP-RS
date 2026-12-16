@@ -26,7 +26,13 @@ Abra o endereço que aparecer (normalmente http://localhost:5173).
 | `npm run dev` | Abre o jogo com recarga automática |
 | `npm test` | Roda os testes |
 | `npm run build` | Gera a versão final em `game/dist` |
-| `node tools/mapgen/fetch-osm.mjs` (na raiz) | Baixa ruas, prédios e lojas do OpenStreetMap para `data/osm/` |
+| `node tools/mapgen/generate.mjs` (na raiz) | Gera o mapa (`game/public/map/`) a partir de `data/osm/nova-petropolis.osm` e `data/dem/relevo.json` |
+| `node tools/mapgen/fetch-dem.mjs` (na raiz) | Baixa de novo o relevo de satélite |
+| `node tools/mapgen/fetch-osm.mjs` (na raiz) | Alternativa: baixa os dados do OSM pela Overpass API |
+
+Antes de rodar os scripts do mapa pela primeira vez: `cd tools/mapgen && npm install`.
+
+O jogo abre na cidade. Para o cenário de teste antigo, adicione `?teste` ao endereço.
 
 ## Estrutura
 
@@ -40,18 +46,19 @@ game/            o jogo (Vite + TypeScript)
   src/world/     cenário, área do mapa, projeção geográfica
   src/ui/        HUD
 tools/mapgen/    gerador do mapa a partir do OpenStreetMap
-data/osm/        dados baixados (não vão para o git)
+data/osm/        dados do OpenStreetMap
+data/dem/        relevo recortado (Copernicus DEM)
 docs/            decisões do projeto
 ```
 
 ## Situação
 
 - [x] Fase 0: base do jogo, personagem andando, câmera em terceira pessoa, publicação automática
-- [ ] Fase 1: mapa da cidade gerado do OpenStreetMap
+- [x] Fase 1: mapa da cidade com relevo real, ruas, calçadas, 3.600 prédios e árvores (falta streaming por blocos e marcos feitos à mão)
 - [x] Personagem animado (andar, correr, parado)
 - [x] Fase 2: carros com física, entrar e sair, câmera de carro (falta dano)
 - [ ] Fase 3: tráfego e pedestres
 - [ ] Fase 4: armas, assaltos e polícia
 - [ ] Fase 5: HUD completo, salvar, áudio e versão 1.0
 
-Dados do mapa © colaboradores do OpenStreetMap, licença ODbL. Origem dos modelos 3D em [docs/creditos.md](docs/creditos.md).
+Dados do mapa © colaboradores do OpenStreetMap, licença ODbL. Relevo: Copernicus DEM GLO-30 © ESA. Origem dos modelos 3D em [docs/creditos.md](docs/creditos.md).

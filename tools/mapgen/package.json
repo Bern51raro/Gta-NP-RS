@@ -1,0 +1,13 @@
+{
+  "name": "gta-np-mapgen",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "relevo": "node fetch-dem.mjs",
+    "gerar": "node generate.mjs"
+  },
+  "dependencies": {
+    "fast-xml-parser": "^5.12.1",
+    "geotiff": "^3.0.5"
+  }
+}

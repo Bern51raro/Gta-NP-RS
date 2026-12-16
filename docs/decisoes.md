@@ -8,3 +8,5 @@
 | 2026-12-16 | Visual realista leve. |
 | 2026-12-16 | Bancos e lojas para assaltar: os locais marcados no OpenStreetMap, com os nomes reais. |
 | 2026-12-16 | Marcos feitos à mão: igreja matriz, prefeitura, Praça das Flores, pórtico, Labirinto Verde e Parque Aldeia do Imigrante. |
+| 2026-12-16 | Mapa gerado em JSON + grade de alturas e montado no navegador (menor que GLB por bloco). Relevo do Copernicus DEM 30 m, suavizado; ruas seguem uma versão ainda mais suave do relevo. |
+| 2026-12-16 | Só 126 prédios estão no OpenStreetMap; os demais (~3.500) são gerados ao longo das ruas, mais densos no centro. |

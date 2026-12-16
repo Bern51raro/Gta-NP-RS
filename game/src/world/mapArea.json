@@ -1,19 +1,31 @@
 {
-  "descricao": "Área do mapa da versão 1.0: centro de Nova Petrópolis com folga para incluir o Parque Aldeia do Imigrante. Coordenadas em graus (WGS84). O gerador do mapa (tools/mapgen) lê este arquivo.",
+  "descricao": "Área do mapa da versão 1.0: centro de Nova Petrópolis, incluindo o Parque Aldeia do Imigrante. Coordenadas em graus (WGS84). O gerador do mapa (tools/mapgen) lê este arquivo.",
   "origem": {
     "nome": "Praça das Flores",
     "lat": -29.375915,
     "lon": -51.11204
   },
   "limites": {
-    "sul": -29.3955,
-    "norte": -29.3555,
-    "oeste": -51.1320,
-    "leste": -51.0920
+    "sul": -29.3935,
+    "norte": -29.3615,
+    "oeste": -51.132,
+    "leste": -51.092
   },
   "pontos": [
-    { "id": "praca-das-flores", "nome": "Praça das Flores", "tipo": "marco", "lat": -29.375915, "lon": -51.11204 },
-    { "id": "aldeia-do-imigrante", "nome": "Parque Aldeia do Imigrante", "tipo": "marco", "lat": -29.371275, "lon": -51.108338 }
+    {
+      "id": "praca-das-flores",
+      "nome": "Praça das Flores",
+      "tipo": "marco",
+      "lat": -29.375915,
+      "lon": -51.11204
+    },
+    {
+      "id": "aldeia-do-imigrante",
+      "nome": "Parque Aldeia do Imigrante",
+      "tipo": "marco",
+      "lat": -29.371275,
+      "lon": -51.108338
+    }
   ],
-  "observacao": "Coordenadas dos pontos tiradas de links do Google Maps em páginas de turismo; conferir com o OpenStreetMap na fase 1. Igreja matriz, prefeitura, pórtico e Labirinto Verde entram quando o OSM for baixado."
+  "observacao": "Limites ajustados à área do arquivo data/osm/nova-petropolis.osm exportado do openstreetmap.org. Coordenadas dos marcos conferidas com o OSM na geração."
 }

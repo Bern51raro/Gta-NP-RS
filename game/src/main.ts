@@ -5,6 +5,9 @@ import { events } from './core/events';
 import { Physics } from './physics/physics';
 import { Renderer } from './render/renderer';
 import { buildTestLevel } from './world/testLevel';
+import { loadCityData } from './world/cityData';
+import { buildCity } from './world/cityBuilder';
+import { roadSpotsNear } from './world/spawn';
 import { Player } from './player/player';
 import { CharacterModel } from './player/characterModel';
 import { IN_CAR, ON_FOOT, ThirdPersonCamera } from './player/thirdPersonCamera';
@@ -23,17 +26,41 @@ async function main() {
   const input = new Input(canvas);
   const hud = new Hud();
 
-  buildTestLevel(gfx.scene, physics);
+  // ?teste abre o cenário de teste em vez da cidade
+  const testMode = new URLSearchParams(location.search).has('teste');
+  const loading = document.getElementById('loading')!;
+  let spawn = new THREE.Vector3(0, 0.1, 6);
+  let carSpots = [
+    { x: -4, y: 0.4, z: -2, yaw: 0 },
+    { x: 6, y: 0.4, z: -14, yaw: Math.PI / 2 },
+    { x: 30, y: 0.4, z: 20, yaw: -Math.PI / 4 },
+  ];
+  if (testMode) {
+    buildTestLevel(gfx.scene, physics);
+  } else {
+    loading.textContent = 'Carregando Nova Petrópolis…';
+    const { city, heights } = await loadCityData();
+    const built = buildCity(city, heights, physics, gfx.renderer);
+    gfx.scene.add(built.group);
+    // Começa na Praça das Flores, com carros nas ruas em volta
+    const praca = city.marcos.find((m) => m.nome === 'Praça das Flores') ?? { x: 0, z: 0, y: 0 };
+    const spots = roadSpotsNear(city, praca.x, praca.z, 120, 4);
+    const first = spots.shift();
+    spawn = first
+      ? new THREE.Vector3(first.x + Math.cos(first.yaw) * 5, first.y + 0.5, first.z - Math.sin(first.yaw) * 5)
+      : new THREE.Vector3(praca.x, built.grid.sample(praca.x, praca.z) + 1, praca.z);
+    carSpots = spots.map((s) => ({ x: s.x, y: s.y + 0.6, z: s.z, yaw: s.yaw }));
+    console.info(`Cidade: ${built.stats.ruas} ruas, ${built.stats.predios} prédios, ${built.stats.arvores} árvores`);
+  }
 
+  const carColors = [0xb3121b, 0x1d3f8f, 0xe8e8e8, 0x2b2b2b];
   const [character, ...cars] = await Promise.all([
     CharacterModel.load(),
-    Vehicle.create(physics, ESPORTIVO, { x: -4, y: 0.4, z: -2 }, 0, 0xb3121b),
-    Vehicle.create(physics, ESPORTIVO, { x: 6, y: 0.4, z: -14 }, Math.PI / 2, 0x1d3f8f),
-    Vehicle.create(physics, ESPORTIVO, { x: 30, y: 0.4, z: 20 }, -Math.PI / 4, 0xe8e8e8),
+    ...carSpots.map((s, i) => Vehicle.create(physics, ESPORTIVO, { x: s.x, y: s.y, z: s.z }, s.yaw, carColors[i % carColors.length])),
   ]);
   for (const car of cars) gfx.scene.add(car.object);
 
-  const player = new Player(physics, gfx.scene, new THREE.Vector3(0, 0.1, 6), character);
+  const player = new Player(physics, gfx.scene, spawn, character);
   const cam = new ThirdPersonCamera(gfx.camera, physics);
   let driving: Vehicle | null = null;
 
