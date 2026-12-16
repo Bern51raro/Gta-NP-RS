@@ -14,7 +14,9 @@
       "altura": 5.53,
       "andares": 1,
       "descricao": "Casa térrea com telhado de duas águas, venezianas e chaminé",
-      "triangulos": 1636
+      "triangulos": 1636,
+      "arquivoLeve": "casa_terrea_lod.glb",
+      "triangulosLeve": 130
     },
     {
       "id": "casa_sobrado",
@@ -30,7 +32,9 @@
       "altura": 9.21,
       "andares": 2,
       "descricao": "Sobrado com sacada, faixa entre andares e telhado de duas águas",
-      "triangulos": 2704
+      "triangulos": 2704,
+      "arquivoLeve": "casa_sobrado_lod.glb",
+      "triangulosLeve": 158
     },
     {
       "id": "predio_apartamentos",
@@ -45,7 +49,9 @@
       "altura": 15.1,
       "andares": 4,
       "descricao": "Prédio residencial de 4 andares com sacadas e cobertura plana",
-      "triangulos": 6516
+      "triangulos": 6516,
+      "arquivoLeve": "predio_apartamentos_lod.glb",
+      "triangulosLeve": 512
     },
     {
       "id": "predio_loja",
@@ -60,7 +66,9 @@
       "altura": 6.1,
       "andares": 1,
       "descricao": "Loja térrea com vitrine, toldo e letreiro (material Letreiro)",
-      "triangulos": 904
+      "triangulos": 904,
+      "arquivoLeve": "predio_loja_lod.glb",
+      "triangulosLeve": 258
     },
     {
       "id": "predio_comercial",
@@ -76,7 +84,9 @@
       "altura": 10.8,
       "andares": 3,
       "descricao": "Comércio no térreo com dois andares de moradia",
-      "triangulos": 5116
+      "triangulos": 5116,
+      "arquivoLeve": "predio_comercial_lod.glb",
+      "triangulosLeve": 488
     },
     {
       "id": "predio_galpao",
@@ -91,7 +101,9 @@
       "altura": 8.91,
       "andares": 1,
       "descricao": "Galpão com telha metálica, portão de enrolar e janelas altas",
-      "triangulos": 2692
+      "triangulos": 2692,
+      "arquivoLeve": "predio_galpao_lod.glb",
+      "triangulosLeve": 382
     },
     {
       "id": "arvore_araucaria",
@@ -104,7 +116,9 @@
       "altura": 17.0,
       "andares": 0,
       "descricao": "Araucária (pinheiro-do-paraná), típica da serra gaúcha",
-      "triangulos": 2284
+      "triangulos": 2284,
+      "arquivoLeve": "arvore_araucaria_lod.glb",
+      "triangulosLeve": 920
     },
     {
       "id": "arvore_comum",
@@ -117,7 +131,9 @@
       "altura": 8.0,
       "andares": 0,
       "descricao": "Árvore de copa redonda para praças e ruas",
-      "triangulos": 204
+      "triangulos": 204,
+      "arquivoLeve": "arvore_comum_lod.glb",
+      "triangulosLeve": 204
     },
     {
       "id": "arvore_pinheiro",
@@ -130,7 +146,9 @@
       "altura": 9.8,
       "andares": 0,
       "descricao": "Pinheiro cônico",
-      "triangulos": 184
+      "triangulos": 184,
+      "arquivoLeve": "arvore_pinheiro_lod.glb",
+      "triangulosLeve": 184
     }
   ]
 }

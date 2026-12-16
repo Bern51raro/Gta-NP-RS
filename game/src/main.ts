@@ -99,6 +99,7 @@ async function main() {
   // Expõe o estado para testes automáticos e depuração no console.
   (window as unknown as { __game: unknown }).__game = {
     physics,
+    cityKit,
     player,
     cam,
     gfx,
