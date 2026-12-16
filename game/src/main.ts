@@ -8,11 +8,12 @@ import { buildTestLevel } from './world/testLevel';
 import { loadCityData } from './world/cityData';
 import { buildCity } from './world/cityBuilder';
 import { roadSpotsNear } from './world/spawn';
+import { placeLandmarks, planLandmarks } from './world/landmarks';
 import { Player } from './player/player';
 import { CharacterModel } from './player/characterModel';
 import { IN_CAR, ON_FOOT, ThirdPersonCamera } from './player/thirdPersonCamera';
 import { Vehicle } from './vehicles/vehicle';
-import { ESPORTIVO } from './vehicles/specs';
+import { ESPORTIVO, HATCH, SEDAN } from './vehicles/specs';
 import { NEUTRO, type DriveInput } from './vehicles/vehiclePhysics';
 import { Hud } from './ui/hud';
 
@@ -40,11 +41,13 @@ async function main() {
   } else {
     loading.textContent = 'Carregando Nova Petrópolis…';
     const { city, heights } = await loadCityData();
-    const built = buildCity(city, heights, physics, gfx.renderer);
+    const marcos = planLandmarks(city);
+    const built = buildCity(city, heights, physics, gfx.renderer, { predios: marcos.excluirPredios, circulos: marcos.excluirCirculos });
     gfx.scene.add(built.group);
+    await placeLandmarks(marcos, built.grid, physics, built.group);
     // Começa na Praça das Flores, com carros nas ruas em volta
     const praca = city.marcos.find((m) => m.nome === 'Praça das Flores') ?? { x: 0, z: 0, y: 0 };
-    const spots = roadSpotsNear(city, praca.x, praca.z, 120, 4);
+    const spots = roadSpotsNear(city, praca.x, praca.z, 140, 7);
     const first = spots.shift();
     spawn = first
       ? new THREE.Vector3(first.x + Math.cos(first.yaw) * 5, first.y + 0.5, first.z - Math.sin(first.yaw) * 5)
@@ -53,10 +56,12 @@ async function main() {
     console.info(`Cidade: ${built.stats.ruas} ruas, ${built.stats.predios} prédios, ${built.stats.arvores} árvores`);
   }
 
-  const carColors = [0xb3121b, 0x1d3f8f, 0xe8e8e8, 0x2b2b2b];
+  // Carros populares nas ruas; o esportivo fica como o "carro raro" da praça
+  const carColors = [0xb8bcc2, 0x7a1e22, 0x1d3f8f, 0xe8e8e8, 0x2b2b2b, 0x3f6b4a];
+  const carSpecs = [HATCH, SEDAN, ESPORTIVO, HATCH, SEDAN, HATCH];
   const [character, ...cars] = await Promise.all([
     CharacterModel.load(),
-    ...carSpots.map((s, i) => Vehicle.create(physics, ESPORTIVO, { x: s.x, y: s.y, z: s.z }, s.yaw, carColors[i % carColors.length])),
+    ...carSpots.map((s, i) => Vehicle.create(physics, carSpecs[i % carSpecs.length], { x: s.x, y: s.y, z: s.z }, s.yaw, carColors[i % carColors.length])),
   ]);
   for (const car of cars) gfx.scene.add(car.object);
 

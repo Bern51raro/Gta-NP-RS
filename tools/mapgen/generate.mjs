@@ -309,6 +309,37 @@ for (const w of ways) {
     areas.push({ id: w.id, tipo: 'praca', nome: w.tags.name, contorno: w.pts.slice(0, -1).flatMap((p) => [r1(p.x), r1(p.z)]) });
 }
 console.log(`Áreas: ${areas.length}`);
+
+// Lagos: o DEM de 30 m não "vê" a água, então o lago ficaria inclinado e
+// enterrado no morro. Escava uma bacia plana no nível da margem mais baixa
+// e suaviza o barranco em volta.
+for (const a of areas) {
+  if (a.tipo !== 'agua') continue;
+  const c = a.contorno;
+  let nivel = Infinity, x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (let k = 0; k < c.length; k += 2) {
+    nivel = Math.min(nivel, sampleGrid(ground, c[k], c[k + 1]));
+    x0 = Math.min(x0, c[k]); x1 = Math.max(x1, c[k]); z0 = Math.min(z0, c[k + 1]); z1 = Math.max(z1, c[k + 1]);
+  }
+  const edgeDist = (x, z) => {
+    let d = Infinity;
+    for (let k = 0, j = c.length - 2; k < c.length; j = k, k += 2) d = Math.min(d, distSeg(x, z, { ax: c[j], az: c[j + 1], bx: c[k], bz: c[k + 1] }));
+    return d;
+  };
+  const BANCO = 14;
+  for (let j = 0; j < nz; j++) {
+    const z = minZ + j * STEP;
+    if (z < z0 - BANCO || z > z1 + BANCO) continue;
+    for (let i = 0; i < nx; i++) {
+      const x = minX + i * STEP;
+      if (x < x0 - BANCO || x > x1 + BANCO) continue;
+      const d = edgeDist(x, z);
+      if (pointInPoly(x, z, c)) ground[j * nx + i] = nivel - Math.min(2, 0.6 + d * 0.15);
+      else if (d < BANCO) ground[j * nx + i] = Math.min(ground[j * nx + i], nivel + 0.2 + d * 0.45);
+    }
+  }
+  a.nivel = r2(nivel);
+}
 function pointInPoly(x, z, poly) {
   let ins = false;
   for (let i = 0, j = poly.length - 2; i < poly.length; j = i, i += 2) {
