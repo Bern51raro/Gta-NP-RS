@@ -1,0 +1,6 @@
+node_modules
+dist
+test-results
+.DS_Store
+# Dados baixados do OSM são gerados pelo script e podem ser grandes
+data/osm/*.json

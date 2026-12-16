@@ -1,0 +1,78 @@
+import { events } from './events';
+
+/**
+ * Teclado e mouse. As ações são nomeadas (andarFrente, correr...) para que
+ * depois seja fácil adicionar controle de videogame e remapear teclas.
+ */
+export type Action = 'frente' | 'tras' | 'esquerda' | 'direita' | 'correr' | 'pular';
+
+const KEYMAP: Record<string, Action> = {
+  KeyW: 'frente',
+  ArrowUp: 'frente',
+  KeyS: 'tras',
+  ArrowDown: 'tras',
+  KeyA: 'esquerda',
+  ArrowLeft: 'esquerda',
+  KeyD: 'direita',
+  ArrowRight: 'direita',
+  ShiftLeft: 'correr',
+  ShiftRight: 'correr',
+  Space: 'pular',
+};
+
+export class Input {
+  private down = new Set<Action>();
+  private pressedThisStep = new Set<Action>();
+  /** Movimento do mouse acumulado desde a última leitura (pixels). */
+  private mouseDX = 0;
+  private mouseDY = 0;
+  pointerLocked = false;
+
+  constructor(target: HTMLElement) {
+    window.addEventListener('keydown', (e) => {
+      const action = KEYMAP[e.code];
+      if (!action) return;
+      e.preventDefault();
+      if (!this.down.has(action)) this.pressedThisStep.add(action);
+      this.down.add(action);
+    });
+    window.addEventListener('keyup', (e) => {
+      const action = KEYMAP[e.code];
+      if (action) this.down.delete(action);
+    });
+    window.addEventListener('blur', () => this.down.clear());
+
+    target.addEventListener('click', () => {
+      if (!this.pointerLocked) target.requestPointerLock?.();
+    });
+    document.addEventListener('pointerlockchange', () => {
+      this.pointerLocked = document.pointerLockElement === target;
+      events.emit('ponteiro_travado', { travado: this.pointerLocked });
+    });
+    document.addEventListener('mousemove', (e) => {
+      if (!this.pointerLocked) return;
+      this.mouseDX += e.movementX;
+      this.mouseDY += e.movementY;
+    });
+  }
+
+  isDown(action: Action): boolean {
+    return this.down.has(action);
+  }
+
+  /** Verdadeiro só no passo em que a tecla foi apertada. */
+  wasPressed(action: Action): boolean {
+    return this.pressedThisStep.has(action);
+  }
+
+  /** Chamar no fim de cada passo fixo. */
+  endStep(): void {
+    this.pressedThisStep.clear();
+  }
+
+  consumeMouse(): { dx: number; dy: number } {
+    const d = { dx: this.mouseDX, dy: this.mouseDY };
+    this.mouseDX = this.mouseDY = 0;
+    return d;
+  }
+}
