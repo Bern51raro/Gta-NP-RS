@@ -46,7 +46,114 @@ def bind(o, bone):
     return o
 
 
+def build_protagonista():
+    """O protagonista: jaqueta de couro aberta, camiseta branca, jeans e tênis.
+    Mesmo esqueleto dos pedestres, com mais detalhe e cores fixas."""
+    pele = H.mat("P_Pele", H.hexc(0xc08a68), 0.65)
+    jaqueta = H.mat("P_Jaqueta", H.hexc(0x3b2418), 0.55)
+    camiseta = H.mat("P_Camiseta", H.hexc(0xe9e6df), 0.9)
+    jeans = H.mat("P_Jeans", H.hexc(0x2f4a6e), 0.85)
+    tenis = H.mat("P_Tenis", H.hexc(0xf2f2f2), 0.6)
+    sola = H.mat("P_Sola", H.hexc(0x222222), 0.8)
+    cabelo = H.mat("P_Cabelo", H.hexc(0x1f1610), 0.85)
+    metal = H.mat("P_Metal", H.hexc(0xb8b8b8), 0.3, 0.9)
+    olho = H.mat("P_Olho", H.hexc(0x16110d), 0.4)
+    parts = []
+    for s, x in (("L", 1), ("R", -1)):
+        # tênis: cabedal branco e sola escura
+        parts.append(bind(H.box(f"tenis{s}", (0.112, 0.28, 0.075), (x * 0.10, -0.05, 0.058), tenis, bevel=0.03), f"foot.{s}"))
+        parts.append(bind(H.box(f"sola{s}", (0.118, 0.29, 0.025), (x * 0.10, -0.05, 0.0125), sola, bevel=0.008), f"foot.{s}"))
+        parts.append(bind(limb(f"shin{s}", 0.07, 0.056, (x * 0.10, 0, 0.50), (x * 0.10, 0, 0.09), jeans, 12), f"shin.{s}"))
+        parts.append(bind(limb(f"barra{s}", 0.062, 0.064, (x * 0.10, 0, 0.16), (x * 0.10, 0, 0.10), jeans, 12), f"shin.{s}"))
+        parts.append(bind(limb(f"thigh{s}", 0.092, 0.072, (x * 0.10, 0, 0.96), (x * 0.10, 0, 0.48), jeans, 12), f"thigh.{s}"))
+        # manga comprida da jaqueta
+        parts.append(bind(limb(f"sleeve{s}", 0.066, 0.056, (x * 0.205, 0, 1.40), (x * 0.226, 0, 1.11), jaqueta, 12), f"upperarm.{s}"))
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=12, ring_count=8, radius=0.07, location=(x * 0.198, 0, 1.40))
+        ombro = bpy.context.object; ombro.name = f"ombro{s}"; ombro.scale = (1, 1.05, 0.85)
+        bpy.ops.object.transform_apply(scale=True); bpy.ops.object.shade_smooth(); H._assign(ombro, jaqueta)
+        parts.append(bind(ombro, f"upperarm.{s}"))
+        parts.append(bind(limb(f"fore{s}", 0.055, 0.047, (x * 0.226, 0, 1.14), (x * 0.235, 0, 0.92), jaqueta, 12), f"forearm.{s}"))
+        parts.append(bind(limb(f"punho{s}", 0.04, 0.036, (x * 0.235, 0, 0.93), (x * 0.236, 0, 0.88), pele, 10), f"forearm.{s}"))
+        hand = H.box(f"hand{s}", (0.052, 0.09, 0.11), (x * 0.238, -0.008, 0.83), pele, bevel=0.022)
+        parts.append(bind(hand, f"hand.{s}"))
+        parts.append(bind(H.box(f"polegar{s}", (0.022, 0.03, 0.05), (x * 0.232, -0.055, 0.85), pele, bevel=0.008), f"hand.{s}"))
+    # quadril com cinto e fivela
+    parts.append(bind(H.box("pelvis", (0.35, 0.215, 0.17), (0, 0, 0.955), jeans, bevel=0.045), "hips"))
+    parts.append(bind(H.box("cinto", (0.355, 0.222, 0.04), (0, 0, 1.03), sola, bevel=0.01), "hips"))
+    parts.append(bind(H.box("fivela", (0.05, 0.012, 0.035), (0, -0.113, 1.03), metal), "hips"))
+    # camiseta (aparece na frente) e jaqueta aberta por cima
+    shirt = H.box("camiseta", (0.36, 0.21, 0.44), (0, 0, 1.22), camiseta, bevel=0.05)
+    jak = H.box("jaqueta", (0.405, 0.235, 0.47), (0, 0.004, 1.225), jaqueta, bevel=0.055)
+    for o in (shirt, jak):
+        bm = bmesh.new(); bm.from_mesh(o.data)
+        for v in bm.verts:
+            if v.co.z < 1.1: v.co.x *= 0.9
+            if v.co.z > 1.35: v.co.x *= 1.05; v.co.y *= 0.93
+        bm.to_mesh(o.data); bm.free()
+    # abre a frente da jaqueta: tira a faixa central da face da frente
+    bm = bmesh.new(); bm.from_mesh(jak.data)
+    bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=(0.05, 0, 0), plane_no=(1, 0, 0))
+    bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=(-0.05, 0, 0), plane_no=(1, 0, 0))
+    bm.faces.ensure_lookup_table()
+    kill = [f for f in bm.faces if abs(f.calc_center_median().x) < 0.05 and f.calc_center_median().y < -0.05 and f.normal.y < -0.5]
+    bmesh.ops.delete(bm, geom=kill, context='FACES')
+    bm.to_mesh(jak.data); bm.free()
+    parts.append(bind(shirt, "spine"))
+    parts.append(bind(jak, "spine"))
+    for x in (-1, 1):
+        # gola virada e zíper
+        parts.append(bind(H.box("gola", (0.1, 0.05, 0.11), (x * 0.085, -0.095, 1.41), jaqueta, rot=(math.radians(18), 0, math.radians(-x * 22)), bevel=0.015), "spine"))
+        parts.append(bind(H.box("ziper", (0.008, 0.01, 0.4), (x * 0.052, -0.118, 1.21), metal), "spine"))
+        parts.append(bind(H.box("bolso", (0.08, 0.012, 0.012), (x * 0.12, -0.12, 1.1), sola), "spine"))
+    parts.append(bind(H.box("gola_costas", (0.24, 0.05, 0.07), (0, 0.09, 1.43), jaqueta, bevel=0.015), "spine"))
+    parts.append(bind(limb("neckm", 0.054, 0.05, (0, 0, 1.43), (0, 0, 1.56), pele, 12), "neck"))
+    # cabeça com queixo e orelhas
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=12, radius=1, location=(0, -0.005, 1.655))
+    head = bpy.context.object; head.name = "headm"; head.scale = (0.097, 0.11, 0.126)
+    bpy.ops.object.transform_apply(scale=True)
+    bm = bmesh.new(); bm.from_mesh(head.data)
+    for v in bm.verts:
+        if v.co.z < 1.62: v.co.x *= 0.88  # queixo mais estreito
+    bm.to_mesh(head.data); bm.free()
+    bpy.ops.object.shade_smooth()
+    H._assign(head, pele)
+    parts.append(bind(head, "head"))
+    for x in (-1, 1):
+        parts.append(bind(H.box("orelha", (0.02, 0.035, 0.055), (x * 0.097, 0.0, 1.66), pele, bevel=0.008), "head"))
+        parts.append(bind(H.box("olho", (0.024, 0.008, 0.014), (x * 0.037, -0.105, 1.675), olho), "head"))
+        parts.append(bind(H.box("sobrancelha", (0.034, 0.01, 0.009), (x * 0.037, -0.106, 1.697), cabelo), "head"))
+    parts.append(bind(H.box("nariz", (0.026, 0.04, 0.045), (0, -0.112, 1.645), pele, bevel=0.008), "head"))
+    parts.append(bind(H.box("boca", (0.04, 0.008, 0.008), (0, -0.104, 1.607), H.mat("P_Labio", H.hexc(0x8a5040), 0.6)), "head"))
+    # barba curta
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=12, radius=1, location=(0, -0.01, 1.645))
+    barba = bpy.context.object; barba.name = "barba"; barba.scale = (0.1, 0.112, 0.128)
+    bpy.ops.object.transform_apply(scale=True)
+    bm = bmesh.new(); bm.from_mesh(barba.data)
+    kill = [v for v in bm.verts if v.co.z > 1.635 or v.co.y > 0.02 or (v.co.y < -0.06 and v.co.z > 1.615 and abs(v.co.x) < 0.03)]
+    bmesh.ops.delete(bm, geom=kill, context='VERTS'); bm.to_mesh(barba.data); bm.free()
+    bpy.ops.object.shade_smooth()
+    H._assign(barba, H.mat("P_Barba", H.hexc(0x2b1f17), 0.95))
+    parts.append(bind(barba, "head"))
+    # cabelo com topete
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=12, radius=1, location=(0, 0.006, 1.68))
+    hair = bpy.context.object; hair.name = "hair"; hair.scale = (0.105, 0.12, 0.125)
+    bpy.ops.object.transform_apply(scale=True)
+    bm = bmesh.new(); bm.from_mesh(hair.data)
+    for v in bm.verts:
+        if v.co.y < -0.04 and v.co.z > 1.72: v.co.z += 0.025  # topete
+    kill = [v for v in bm.verts if v.co.z < 1.625 or (v.co.y < -0.07 and v.co.z < 1.71) or (abs(v.co.x) > 0.085 and v.co.z < 1.66 and v.co.y < 0.02)]
+    bmesh.ops.delete(bm, geom=kill, context='VERTS'); bm.to_mesh(hair.data); bm.free()
+    bpy.ops.object.shade_smooth()
+    H._assign(hair, cabelo)
+    parts.append(bind(hair, "head"))
+    # relógio no pulso esquerdo
+    parts.append(bind(H.box("relogio", (0.05, 0.05, 0.03), (0.236, -0.01, 0.905), metal, bevel=0.008), "forearm.L"))
+    return H.join(parts, "protagonista")
+
+
 def build_body(variant='civil'):
+    if variant == 'protagonista':
+        return build_protagonista()
     pele = H.mat("Pele", H.hexc(0xc89a7a), 0.7)
     camisa = H.mat("Camisa", H.hexc(0x3f6fa8), 0.85)
     calca = H.mat("Calca", H.hexc(0x2d3442), 0.85)

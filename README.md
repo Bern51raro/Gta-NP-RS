@@ -17,7 +17,9 @@ npm run dev
 
 Abra o endereço que aparecer (normalmente http://localhost:5173).
 
-**Controles:** clique na tela para controlar a câmera com o mouse · WASD andar ou dirigir · Shift correr · Espaço pular (a pé) ou freio de mão (no carro) · F entrar e sair do carro (perto de um carro do trânsito, F rouba o carro) · R desvirar o carro · Esc solta o mouse.
+**Controles:** clique na tela para controlar a câmera com o mouse · WASD andar ou dirigir · Shift correr · Espaço pular (a pé) ou freio de mão (no carro) · F entrar e sair do carro, das lojas e dos bancos (perto de um carro do trânsito, F rouba o carro; no banco, segure F no cofre) · botão direito mirar · botão esquerdo atirar · R recarregar (a pé) ou desvirar o carro · 1–4, Q ou a roda do mouse trocam de arma · M abre o mapa · Esc pausa.
+
+O jogo salva sozinho no navegador a cada 20 segundos quando você não está sendo procurado. Para começar do zero, use "Novo jogo" na pausa ou abra o endereço com `?novo`.
 
 ## Comandos
 
@@ -44,7 +46,12 @@ game/            o jogo (Vite + TypeScript)
   src/player/    personagem, animações e câmera
   src/vehicles/  carros: física, modelos e fichas técnicas
   src/world/     cenário, área do mapa, projeção geográfica
-  src/ui/        HUD
+  src/ui/        HUD, minimapa e mapa
+  src/ai/        trânsito, pedestres e polícia
+  src/combat/    armas e tiros
+  src/crime/     nível de procurado
+  src/audio/     sons (sintetizados com Web Audio)
+tools/blender/   scripts que geram os modelos no Blender
 tools/mapgen/    gerador do mapa a partir do OpenStreetMap
 data/osm/        dados do OpenStreetMap
 data/dem/        relevo recortado (Copernicus DEM)
@@ -59,6 +66,6 @@ docs/            decisões do projeto
 - [x] Fase 2: carros com física, entrar e sair, câmera de carro (falta dano)
 - [x] Fase 3: tráfego e pedestres (carros seguem as ruas, pedestres nas calçadas, atropelar, bater e roubar carros)
 - [x] Fase 4: armas (soco, pistola, escopeta, fuzil), estrelas de procurado, polícia que persegue, atira e prende, assaltos a lojas e bancos com cofre (loja de armas, oficina e esconderijo ficam para depois)
-- [ ] Fase 5: HUD completo, salvar, áudio e versão 1.0
+- [x] Fase 5 (versão 1.0): minimapa e mapa grande, salvamento automático, pausa, sons, protagonista novo, Praça das Flores com coreto e canteiros, postes nas calçadas e o pórtico na rodovia
 
 Dados do mapa © colaboradores do OpenStreetMap, licença ODbL. Relevo: Copernicus DEM GLO-30 © ESA. Origem dos modelos 3D em [docs/creditos.md](docs/creditos.md).

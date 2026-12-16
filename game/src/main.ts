@@ -10,6 +10,7 @@ import { buildCity } from './world/cityBuilder';
 import { CityKit } from './world/buildingKit';
 import { roadSpotsNear } from './world/spawn';
 import { placeLandmarks, planLandmarks } from './world/landmarks';
+import { placeDecorations } from './world/decorations';
 import { Player } from './player/player';
 import { CharacterModel } from './player/characterModel';
 import { IN_CAR, ON_FOOT, ThirdPersonCamera, type CameraProfile } from './player/thirdPersonCamera';
@@ -26,6 +27,10 @@ import { Wanted, type Crime } from './crime/wanted';
 import { PoliceSystem } from './ai/police';
 import { Interiors } from './world/interiors';
 import { PlayerWeapon } from './player/playerWeapon';
+import { Minimap, type Blip } from './ui/minimap';
+import { Sound } from './audio/sound';
+import { clearSave, loadGame, saveGame, type SaveData } from './core/save';
+import type { WeaponId } from './combat/weapons';
 
 /** Distância máxima até a porta para poder entrar no carro (m). */
 const ENTER_DISTANCE = 3.0;
@@ -40,6 +45,7 @@ async function main() {
   const gfx = new Renderer(canvas);
   const input = new Input(canvas);
   const hud = new Hud();
+  const sound = new Sound();
 
   // ?teste abre o cenário de teste em vez da cidade
   const testMode = new URLSearchParams(location.search).has('teste');
@@ -50,6 +56,7 @@ async function main() {
   let peds: PedestrianSystem | null = null;
   let police: PoliceSystem | null = null;
   let interiors: Interiors | null = null;
+  let minimap: Minimap | null = null;
   let heightAt = (_x: number, _z: number) => 0;
   /** Ponto na calçada mais perto (para voltar do hospital ou da delegacia). */
   let naCalcada = (x: number, z: number) => new THREE.Vector3(x, heightAt(x, z), z);
@@ -75,6 +82,8 @@ async function main() {
     gfx.scene.add(built.group);
     heightAt = (x, z) => built.grid.sample(x, z);
     await placeLandmarks(marcos, built.grid, physics, built.group);
+    const deco = await placeDecorations(city, built.grid, physics, built.group);
+    console.info(`Decoração: ${deco.postes} postes, ${deco.bancos} bancos, ${deco.canteiros} canteiros, ${deco.lixeiras} lixeiras, pórtico ${deco.portico ? 'sim' : 'não'}`);
     // Começa na Praça das Flores, com carros nas ruas em volta
     const praca = city.marcos.find((m) => m.nome === 'Praça das Flores') ?? { x: 0, z: 0, y: 0 };
     const spots = roadSpotsNear(city, praca.x, praca.z, 140, 7);
@@ -117,6 +126,12 @@ async function main() {
       },
     });
     await interiors.load(city, RoadGraph.fromCity(city, { incluir: ruaDeCarro, maoUnica: false }));
+    minimap = new Minimap(city);
+    minimap.icones = [
+      ...interiors.locais.map((l) => ({ x: l.porta.x, z: l.porta.z, tipo: l.tipo, nome: l.nome })),
+      ...city.pois.filter((p) => p.tipo === 'hospital' || p.tipo === 'policia').map((p) => ({ x: p.x, z: p.z, tipo: p.tipo as 'hospital' | 'policia', nome: p.nome })),
+      ...city.marcos.map((m) => ({ x: m.x, z: m.z, tipo: 'marco' as const, nome: m.nome })),
+    ];
     console.info(`Cidade: ${built.stats.ruas} ruas, ${built.stats.predios} prédios (${kit?.predios ?? 0} com modelo do kit), ${built.stats.arvores} árvores`);
   }
 
@@ -201,12 +216,51 @@ async function main() {
   });
   events.on('pedestre_atropelado', () => commit('atropelamento'));
   events.on('carro_roubado', () => commit('roubo_carro'));
-  events.on('dinheiro', ({ valor }) => {
+  events.on('dinheiro', ({ valor, motivo }) => {
+    if (motivo.startsWith('Cofre') && !inventory.possui.has('fuzil')) {
+      inventory.give('fuzil', 90);
+      setTimeout(() => hud.show('Fuzil', 'Tinha um fuzil no cofre', '#fff', 2.5), 2100);
+    }
     stats.dinheiro += valor;
     hud.show(`+R$ ${valor.toLocaleString('pt-BR')}`, '', '#9be37a', 2);
   });
 
-  events.on('ponteiro_travado', ({ travado }) => document.body.classList.toggle('locked', travado));
+  // ---------- pausa (Esc solta o mouse e pausa) ----------
+  let pausado = false;
+  let jaTravou = false;
+  const pausaEl = document.getElementById('pausa')!;
+  const salvoEl = document.getElementById('pausa-salvo')!;
+  const novoBtn = document.getElementById('pausa-novo')!;
+  const setPausa = (on: boolean) => {
+    pausado = on;
+    pausaEl.classList.toggle('on', on);
+    if (on) {
+      salvoEl.textContent = ultimoSave ? `Salvo automaticamente há ${Math.max(1, Math.round((performance.now() - ultimoSave) / 60000))} min` : 'O jogo salva sozinho quando você não está sendo procurado';
+      novoBtn.textContent = 'Novo jogo';
+      novoBtn.classList.remove('perigo');
+    }
+  };
+  events.on('ponteiro_travado', ({ travado }) => {
+    document.body.classList.toggle('locked', travado);
+    if (travado) {
+      jaTravou = true;
+      setPausa(false);
+    } else if (jaTravou) setPausa(true);
+  });
+  document.getElementById('pausa-continuar')!.addEventListener('click', () => {
+    setPausa(false);
+    canvas.requestPointerLock?.();
+  });
+  novoBtn.addEventListener('click', () => {
+    if (!novoBtn.classList.contains('perigo')) {
+      novoBtn.textContent = 'Apagar o progresso? Clique de novo';
+      novoBtn.classList.add('perigo');
+      return;
+    }
+    clearSave();
+    salvarDesligado = true;
+    location.reload();
+  });
 
   const allCars = (): Vehicle[] => (police ? [...cars, ...police.vehicles] : cars);
 
@@ -351,6 +405,9 @@ async function main() {
     freioDeMao: input.isDown('pular'),
   });
 
+  let mapaAberto = false;
+  const blips: Blip[] = [];
+
   // ---------- mira e tiro ----------
   let tempo = 0;
   let mirando = false;
@@ -415,6 +472,62 @@ async function main() {
     }
   };
 
+  // ---------- salvar ----------
+  let ultimoSave = 0;
+  let salvarDesligado = testMode || new URLSearchParams(location.search).has('novo');
+  let proximoSave = 20;
+  const podeSalvar = () => !salvarDesligado && (driving !== null || (player.active && player.grounded)) && wanted.estrelas === 0 && !interiors?.dentro && fimDeJogo <= 0 && stats.vida > 0;
+  const salvar = (): boolean => {
+    if (!podeSalvar()) return false;
+    const onde = driving ? driving.position : player.position;
+    const fechados: Record<string, number> = {};
+    for (const l of interiors?.locais ?? []) if (l.fechadoAte > tempo && Number.isFinite(l.fechadoAte)) fechados[l.nome + '@' + Math.round(l.porta.x)] = l.fechadoAte;
+    const d: SaveData = {
+      versao: 1,
+      dinheiro: stats.dinheiro,
+      vida: stats.vida,
+      colete: stats.colete,
+      armas: [...inventory.possui].filter((w) => w !== 'soco').map((id) => ({ id, pente: inventory.pente[id], reserva: inventory.reserva[id] })),
+      arma: inventory.atual,
+      pos: { x: onde.x, y: onde.y, z: onde.z, yaw: driving ? driving.yaw : player.facingYaw },
+      fechados,
+      tempoDeJogo: tempo,
+      quando: Date.now(),
+    };
+    const ok = saveGame(d);
+    if (ok) ultimoSave = performance.now();
+    return ok;
+  };
+  const carregar = () => {
+    if (salvarDesligado) return;
+    const d = loadGame();
+    if (!d) return;
+    stats.dinheiro = d.dinheiro;
+    stats.vida = Math.max(30, d.vida);
+    stats.colete = d.colete;
+    inventory.clear();
+    for (const a of d.armas) {
+      if (!(a.id in ARMAS)) continue;
+      inventory.give(a.id as WeaponId, 0);
+      inventory.pente[a.id] = a.pente;
+      inventory.reserva[a.id] = a.reserva;
+    }
+    inventory.select(d.arma);
+    tempo = d.tempoDeJogo;
+    for (const l of interiors?.locais ?? []) {
+      const f = d.fechados[l.nome + '@' + Math.round(l.porta.x)];
+      if (f) l.fechadoAte = f;
+    }
+    player.showAt(new THREE.Vector3(d.pos.x, d.pos.y + 0.3, d.pos.z), d.pos.yaw);
+    cam.yaw = d.pos.yaw + Math.PI;
+    ultimoSave = performance.now();
+    hud.show('Bem-vindo de volta', `R$ ${stats.dinheiro.toLocaleString('pt-BR')}`, '#fff', 2.5);
+  };
+  window.addEventListener('pagehide', () => void salvar());
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) salvar();
+  });
+
   // Expõe o estado para testes automáticos e depuração no console.
   (window as unknown as { __game: unknown }).__game = {
     physics,
@@ -429,6 +542,8 @@ async function main() {
     stats,
     inventory,
     playerTarget,
+    salvar,
+    sound,
     get traffic() {
       return traffic;
     },
@@ -446,11 +561,23 @@ async function main() {
     },
   };
 
+  carregar();
+
   startLoop({
     fixedUpdate(dt) {
-      tempo += dt;
       const m = input.consumeMouse();
+      if (pausado) {
+        input.endStep();
+        return;
+      }
+      tempo += dt;
+      if (input.wasPressed('mapa')) mapaAberto = !mapaAberto;
       cam.addMouse(m.dx, m.dy);
+      proximoSave -= dt;
+      if (proximoSave <= 0) {
+        proximoSave = 20;
+        salvar();
+      }
 
       // morto ou preso: espera e volta
       if (fimDeJogo > 0) {
@@ -515,7 +642,8 @@ async function main() {
       police?.afterPhysics();
       input.endStep();
     },
-    render(alpha, frameTime) {
+    render(alpha, ft) {
+      const frameTime = pausado ? 0 : ft;
       for (const car of cars) car.syncVisual(alpha);
       traffic?.syncVisual(alpha, frameTime);
       peds?.syncVisual(frameTime, gfx.camera.position);
@@ -534,8 +662,40 @@ async function main() {
       combat.update(frameTime);
       cityKit?.update(gfx.camera.position);
       gfx.render();
+      if (minimap) {
+        blips.length = 0;
+        if (police) {
+          for (const c of police.cars) blips.push({ x: c.vehicle.position.x, z: c.vehicle.position.z, cor: 'sirene', r: 5 });
+          for (const o of police.officers) if (o.vivo) blips.push({ x: o.pos.x, z: o.pos.z, cor: '#3d7bff', r: 3.5 });
+        }
+        const fora = interiors?.atual?.porta;
+        minimap.update(frameTime, {
+          x: fora ? fora.x : playerPos.x,
+          z: fora ? fora.z : playerPos.z,
+          yaw: driving ? driving.yaw : player.facingYaw,
+          camYaw: cam.yaw,
+          alcance: driving ? 110 + Math.min(90, Math.abs(driving.speedKmh)) : 90,
+          policia: blips,
+          busca: wanted.estrelas > 0 && !(police?.visto ?? false) ? { x: wanted.ultimaVista.x, z: wanted.ultimaVista.z, r: wanted.raioBusca } : null,
+          grande: mapaAberto,
+        });
+      }
+      // som: motor com marchas, sirene da viatura mais perto, alarme
+      let sirene: number | null = null;
+      if (police) for (const c of police.cars) {
+        const d = c.vehicle.position.distanceTo(gfx.camera.position);
+        if (sirene === null || d < sirene) sirene = d;
+      }
+      let motor: { rpm: number; carga: number } | null = null;
+      if (driving) {
+        const v = Math.abs(driving.physics.forwardSpeed);
+        const marcha = Math.min(4, Math.floor(v / 11));
+        const faixa = marcha === 4 ? Math.min(1, (v - 44) / 20) : (v - marcha * 11) / 11;
+        motor = { rpm: 0.15 + 0.85 * faixa, carga: input.isDown('frente') ? 1 : 0.2 };
+      }
+      sound.update(ft, { x: gfx.camera.position.x, y: gfx.camera.position.y, z: gfx.camera.position.z, yaw: cam.yaw }, { motor, sirene: interiors?.dentro ? null : sirene, alarme: !!interiors?.alarmeTocando }, pausado);
       const def = ARMAS[inventory.atual];
-      hud.update(frameTime, gfx.renderer, {
+      hud.update(ft, gfx.renderer, {
         position: playerPos,
         speedKmh: driving ? Math.abs(driving.speedKmh) : player.speed * 3.6,
         prompt:

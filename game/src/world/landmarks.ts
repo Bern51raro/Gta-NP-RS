@@ -229,6 +229,9 @@ export function planLandmarks(city: CityData): LandmarkPlan {
       taken.push({ x, z });
     }
   }
+  // Praça das Flores: o miolo fica livre para o coreto e os canteiros (decorations.ts)
+  const praca = marco('Praça das Flores');
+  if (praca) plan.excluirCirculos.push({ x: praca.x, z: praca.z, r: 24 });
   // nada de árvore atravessando as casas
   for (const p of plan.placements) if (p.modelo.startsWith('enxaimel')) plan.excluirCirculos.push({ x: p.x, z: p.z, r: 9 });
   return plan;

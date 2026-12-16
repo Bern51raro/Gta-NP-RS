@@ -17,7 +17,7 @@ export interface GameEvents {
   /** O jogador tirou o motorista e levou o carro. */
   carro_roubado: { x: number; y: number; z: number; veiculo: string };
   /** Alguém atirou (pedestres fogem, a polícia ouve). */
-  tiro_disparado: { x: number; y: number; z: number; autor: 'jogador' | 'policia' };
+  tiro_disparado: { x: number; y: number; z: number; autor: 'jogador' | 'policia'; arma?: string };
   /** Uma pessoa levou dano. */
   pessoa_ferida: { x: number; y: number; z: number; tipo: 'civil' | 'policial'; morreu: boolean; autor: 'jogador' | 'policia' };
   /** Mudou o nível de procurado. */

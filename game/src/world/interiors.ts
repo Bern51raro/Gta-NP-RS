@@ -349,6 +349,11 @@ export class Interiors {
     this.atual = null;
   }
 
+  /** O alarme da loja ou do banco está tocando. */
+  get alarmeTocando(): boolean {
+    return !!this.atual && (this.assalto === 'alarme' || this.assalto === 'pago');
+  }
+
   /** Progresso do assalto em andamento (0..1), ou -1. */
   get progresso(): number {
     if (this.assalto === 'rendendo') return this.intimidacao;

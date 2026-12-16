@@ -199,7 +199,7 @@ export class Combat {
       this.fx.tracer(muzzle ?? origin, ponto);
       out.push({ alvo, ponto });
     }
-    events.emit('tiro_disparado', { x: origin.x, y: origin.y, z: origin.z, autor });
+    events.emit('tiro_disparado', { x: origin.x, y: origin.y, z: origin.z, autor, arma: def.id });
     return out;
   }
 

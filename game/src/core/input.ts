@@ -20,7 +20,8 @@ export type Action =
   | 'arma3'
   | 'arma4'
   | 'proximaArma'
-  | 'armaAnterior';
+  | 'armaAnterior'
+  | 'mapa';
 
 const KEYMAP: Record<string, Action> = {
   KeyW: 'frente',
@@ -42,6 +43,7 @@ const KEYMAP: Record<string, Action> = {
   Digit3: 'arma3',
   Digit4: 'arma4',
   KeyQ: 'armaAnterior',
+  KeyM: 'mapa',
 };
 
 export class Input {
