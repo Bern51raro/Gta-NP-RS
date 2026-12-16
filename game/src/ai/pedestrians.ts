@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { events } from '../core/events';
+import type { Autor, Target } from '../combat/combat';
 import type { EdgeSample, RoadGraph } from './roadGraph';
 import { Route } from './route';
 import { createPedestrianModel, loadPedestrianTemplate, type PedClip, type PedestrianModel } from './pedestrianModel';
@@ -24,7 +25,11 @@ export interface Threat {
 
 type Estado = 'andando' | 'parado' | 'fugindo' | 'caido';
 
-export class Pedestrian {
+export class Pedestrian implements Target {
+  readonly tipo = 'civil' as const;
+  altura = 1.75;
+  raio = 0.32;
+  vida = 100;
   estado: Estado = 'andando';
   readonly pos = new THREE.Vector3();
   yaw = 0;
@@ -36,7 +41,7 @@ export class Pedestrian {
   private readonly fallVel = new THREE.Vector3();
   private fallT = 0;
   private readonly sample: EdgeSample = { x: 0, y: 0, z: 0, dx: 0, dz: 1 };
-  private readonly weights: Record<PedClip, number> = { Idle: 0, Walk: 1, Run: 0 };
+  private readonly weights: Record<PedClip, number> = { Idle: 0, Walk: 1, Run: 0, Aim: 0, Rendido: 0 };
 
   constructor(
     readonly model: PedestrianModel,
@@ -82,8 +87,36 @@ export class Pedestrian {
     this.timer = seconds + this.rnd() * 3;
   }
 
+  get vivo(): boolean {
+    return this.estado !== 'caido';
+  }
+
+  ferir(dano: number, de: THREE.Vector3, autor: Autor): void {
+    if (!this.vivo) return;
+    this.vida -= dano;
+    const morreu = this.vida <= 0;
+    if (morreu) {
+      const dx = this.pos.x - de.x, dz = this.pos.z - de.z;
+      const l = Math.hypot(dx, dz) || 1;
+      this.fall(dx / l, dz / l, 1.5);
+    } else this.flee(de.x, de.z, 10);
+    events.emit('pessoa_ferida', { x: this.pos.x, y: this.pos.y, z: this.pos.z, tipo: 'civil', morreu, autor });
+  }
+
+  /** Cai para trás na direção (dx, dz), empurrado com a velocidade v. */
+  private fall(dx: number, dz: number, v: number): void {
+    this.estado = 'caido';
+    this.vida = 0;
+    this.fallT = 0;
+    this.fallVel.set(dx * v, 0, dz * v);
+    this.yaw = Math.atan2(-dx, -dz);
+    this.timer = 30;
+    this.model.mixer.stopAllAction();
+  }
+
   knockDown(t: Threat): void {
     this.estado = 'caido';
+    this.vida = 0;
     this.fallT = 0;
     // jogado na direção do carro, um pouco para o lado
     const side = (this.pos.x - t.x) * -t.dz + (this.pos.z - t.z) * t.dx;
@@ -141,12 +174,12 @@ export class Pedestrian {
     o.rotation.set(0, this.yaw, 0);
     const s = this.speed;
     let target: Record<PedClip, number>;
-    if (s < 0.15) target = { Idle: 1, Walk: 0, Run: 0 };
-    else if (s < 2.2) target = { Idle: 0, Walk: 1, Run: 0 };
-    else target = { Idle: 0, Walk: 0, Run: 1 };
+    if (s < 0.15) target = { Idle: 1, Walk: 0, Run: 0, Aim: 0, Rendido: 0 };
+    else if (s < 2.2) target = { Idle: 0, Walk: 1, Run: 0, Aim: 0, Rendido: 0 };
+    else target = { Idle: 0, Walk: 0, Run: 1, Aim: 0, Rendido: 0 };
     const k = 1 - Math.exp(-8 * dt);
     const a = this.model.actions;
-    for (const c of ['Idle', 'Walk', 'Run'] as PedClip[]) {
+    for (const c of ['Idle', 'Walk', 'Run', 'Aim', 'Rendido'] as PedClip[]) {
       this.weights[c] += (target[c] - this.weights[c]) * k;
       a[c].setEffectiveWeight(this.weights[c]);
     }

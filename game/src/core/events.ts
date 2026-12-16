@@ -16,6 +16,14 @@ export interface GameEvents {
   pedestre_atropelado: { x: number; y: number; z: number };
   /** O jogador tirou o motorista e levou o carro. */
   carro_roubado: { x: number; y: number; z: number; veiculo: string };
+  /** Alguém atirou (pedestres fogem, a polícia ouve). */
+  tiro_disparado: { x: number; y: number; z: number; autor: 'jogador' | 'policia' };
+  /** Uma pessoa levou dano. */
+  pessoa_ferida: { x: number; y: number; z: number; tipo: 'civil' | 'policial'; morreu: boolean; autor: 'jogador' | 'policia' };
+  /** Mudou o nível de procurado. */
+  procurado: { estrelas: number };
+  /** O jogador pegou dinheiro de um assalto. */
+  dinheiro: { valor: number; motivo: string };
 }
 
 type Handler<T> = (payload: T) => void;

@@ -33,6 +33,8 @@ export class Player {
   /** Falso enquanto o jogador está dentro de um carro. */
   active = true;
   private facing = Math.PI; // começa de costas para a câmera
+  /** Mirando: o corpo vira para a mira e não corre. */
+  aimYaw: number | null = null;
   private readonly prevPos = new THREE.Vector3();
   private readonly currPos = new THREE.Vector3();
   private readonly spawn: THREE.Vector3;
@@ -87,7 +89,7 @@ export class Player {
       // Câmera olha para -Z quando yaw = 0
       wish.set(-sin * fwd + cos * side, 0, -cos * fwd - sin * side).normalize();
     }
-    const targetSpeed = input.isDown('correr') ? RUN_SPEED : WALK_SPEED;
+    const targetSpeed = input.isDown('correr') && this.aimYaw === null ? RUN_SPEED : WALK_SPEED;
     const target = wish.multiplyScalar(targetSpeed);
 
     const accel = ACCEL * (this.grounded ? 1 : AIR_CONTROL);
@@ -124,8 +126,8 @@ export class Player {
     this.currPos.set(next.x, next.y - FOOT_OFFSET, next.z);
 
     // Vira o corpo para onde está andando
-    if (this.speed > 0.3) {
-      const desiredFacing = Math.atan2(this.velocity.x, this.velocity.z);
+    if (this.aimYaw !== null || this.speed > 0.3) {
+      const desiredFacing = this.aimYaw ?? Math.atan2(this.velocity.x, this.velocity.z);
       let delta = desiredFacing - this.facing;
       delta = Math.atan2(Math.sin(delta), Math.cos(delta));
       this.facing += delta * (1 - Math.exp(-TURN_RATE * dt));
@@ -145,6 +147,18 @@ export class Player {
     this.object.position.lerpVectors(this.prevPos, this.currPos, alpha);
     this.object.rotation.y = this.facing;
     this.model.update(frameTime, this.speed, this.grounded, WALK_SPEED, RUN_SPEED);
+  }
+
+  get facingYaw(): number {
+    return this.facing;
+  }
+
+  handPosition(target = new THREE.Vector3()): THREE.Vector3 {
+    return this.model.handPosition(target);
+  }
+
+  setAim(dir: THREE.Vector3 | null): void {
+    this.model.aimDir = dir;
   }
 
   /** Entra no carro: some do mundo e para de colidir. */

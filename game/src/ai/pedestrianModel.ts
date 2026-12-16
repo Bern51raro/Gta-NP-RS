@@ -4,9 +4,10 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { loadGLTF } from '../core/assets';
 
 export const PEDESTRE_MODELO = 'models/characters/pedestre.glb';
+export const POLICIAL_MODELO = 'models/characters/policial.glb';
 
 /** Partes do corpo, na ordem das cores (tools/blender/np_pedestre.py). */
-const PARTES = ['Pele', 'Camisa', 'Calca', 'Sapato', 'Cabelo'] as const;
+const PARTES = ['Pele', 'Camisa', 'Calca', 'Sapato', 'Cabelo', 'Quepe', 'Cinto', 'Distintivo'] as const;
 
 const PALETA = {
   pele: [0xf1c9a5, 0xe0ac8a, 0xd29b78, 0xb57b55, 0x8d5a3b, 0x5c3a24],
@@ -16,7 +17,10 @@ const PALETA = {
   cabelo: [0x1c1410, 0x3a2a1e, 0x6b4a2b, 0xb89060, 0x8c8c8c, 0x111111, 0x7a3b1c],
 };
 
-let template: { scene: THREE.Object3D; clips: THREE.AnimationClip[] } | null = null;
+const templates = new Map<string, { scene: THREE.Object3D; clips: THREE.AnimationClip[] }>();
+
+/** Farda: camisa, calça, sapato, quepe, cinto e distintivo fixos. */
+export const FARDA = { camisa: 0x2f4a78, calca: 0x1f2a40, sapato: 0x141414, quepe: 0x1d2a44, cinto: 0x151515, distintivo: 0xd8b040 };
 
 /**
  * Junta as 5 partes (um material cada) numa malha só, com um atributo
@@ -50,13 +54,13 @@ function mergeParts(scene: THREE.Object3D): void {
   for (const m of skinned) m.removeFromParent();
 }
 
-export async function loadPedestrianTemplate(): Promise<void> {
-  if (template) return;
-  const gltf = await loadGLTF(PEDESTRE_MODELO);
+export async function loadPedestrianTemplate(path = PEDESTRE_MODELO): Promise<void> {
+  if (templates.has(path)) return;
+  const gltf = await loadGLTF(path);
   // SkeletonUtils.clone mantém o esqueleto ligado aos ossos da cópia
   const scene = cloneSkinned(gltf.scene);
   mergeParts(scene);
-  template = { scene, clips: gltf.animations };
+  templates.set(path, { scene, clips: gltf.animations });
 }
 
 function pick<T>(list: readonly T[], r: number): T {
@@ -64,10 +68,12 @@ function pick<T>(list: readonly T[], r: number): T {
 }
 
 /** Material com cor por parte do corpo (pele, camisa, calça, sapato, cabelo). */
-export function pedestrianMaterial(rnd: () => number): THREE.MeshStandardMaterial {
-  const cores = [pick(PALETA.pele, rnd()), pick(PALETA.camisa, rnd()), pick(PALETA.calca, rnd()), pick(PALETA.sapato, rnd()), pick(PALETA.cabelo, rnd())].map(
-    (h) => new THREE.Color(h),
-  );
+export function pedestrianMaterial(rnd: () => number, policial = false): THREE.MeshStandardMaterial {
+  const f = FARDA;
+  const hex = policial
+    ? [pick(PALETA.pele, rnd()), f.camisa, f.calca, f.sapato, pick(PALETA.cabelo, rnd()), f.quepe, f.cinto, f.distintivo]
+    : [pick(PALETA.pele, rnd()), pick(PALETA.camisa, rnd()), pick(PALETA.calca, rnd()), pick(PALETA.sapato, rnd()), pick(PALETA.cabelo, rnd()), 0, 0, 0];
+  const cores = hex.map((h) => new THREE.Color(h));
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 });
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.coresParte = { value: cores };
@@ -75,7 +81,7 @@ export function pedestrianMaterial(rnd: () => number): THREE.MeshStandardMateria
       .replace('#include <common>', '#include <common>\nattribute float parte;\nvarying float vParte;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvParte = parte;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 coresParte[5];\nvarying float vParte;')
+      .replace('#include <common>', '#include <common>\nuniform vec3 coresParte[8];\nvarying float vParte;')
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
@@ -86,6 +92,9 @@ export function pedestrianMaterial(rnd: () => number): THREE.MeshStandardMateria
           else if (i == 2) c = coresParte[2];
           else if (i == 3) c = coresParte[3];
           else if (i == 4) c = coresParte[4];
+          else if (i == 5) c = coresParte[5];
+          else if (i == 6) c = coresParte[6];
+          else if (i == 7) c = coresParte[7];
           diffuseColor.rgb *= c;
         }`,
       );
@@ -94,7 +103,7 @@ export function pedestrianMaterial(rnd: () => number): THREE.MeshStandardMateria
   return mat;
 }
 
-export type PedClip = 'Idle' | 'Walk' | 'Run';
+export type PedClip = 'Idle' | 'Walk' | 'Run' | 'Aim' | 'Rendido';
 
 export interface PedestrianModel {
   object: THREE.Object3D;
@@ -104,10 +113,11 @@ export interface PedestrianModel {
 }
 
 /** Um pedestre novo, com roupa sorteada. Chamar loadPedestrianTemplate antes. */
-export function createPedestrianModel(rnd: () => number): PedestrianModel {
-  if (!template) throw new Error('loadPedestrianTemplate() não foi chamado');
+export function createPedestrianModel(rnd: () => number, path = PEDESTRE_MODELO): PedestrianModel {
+  const template = templates.get(path);
+  if (!template) throw new Error(`loadPedestrianTemplate(${path}) não foi chamado`);
   const root = cloneSkinned(template.scene);
-  const material = pedestrianMaterial(rnd);
+  const material = pedestrianMaterial(rnd, path === POLICIAL_MODELO);
   // altura e corpo variam um pouco
   const s = 0.92 + rnd() * 0.14;
   root.scale.set(s * (0.95 + rnd() * 0.1), s, s);
@@ -123,12 +133,15 @@ export function createPedestrianModel(rnd: () => number): PedestrianModel {
   const object = new THREE.Group().add(root);
   const mixer = new THREE.AnimationMixer(root);
   const get = (n: PedClip) => {
-    const clip = THREE.AnimationClip.findByName(template!.clips, n);
+    const clip = THREE.AnimationClip.findByName(template.clips, n);
     if (!clip) throw new Error(`Animação ${n} não encontrada no pedestre`);
     const a = mixer.clipAction(clip);
     a.play();
     a.time = rnd() * clip.duration;
     return a;
   };
-  return { object, mixer, actions: { Idle: get('Idle'), Walk: get('Walk'), Run: get('Run') }, material };
+  const actions = { Idle: get('Idle'), Walk: get('Walk'), Run: get('Run'), Aim: get('Aim'), Rendido: get('Rendido') };
+  actions.Aim.setEffectiveWeight(0);
+  actions.Rendido.setEffectiveWeight(0);
+  return { object, mixer, actions, material };
 }

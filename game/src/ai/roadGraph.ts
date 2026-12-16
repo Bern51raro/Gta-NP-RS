@@ -169,8 +169,13 @@ export class RoadGraph {
     return [...out];
   }
 
-  /** Aresta e posição mais próximas de um ponto. */
-  nearest(x: number, z: number, r = 40): { edge: number; s: number; d: number } | null {
+  /**
+   * Aresta e posição mais próximas de um ponto. Com `yaw`, prefere a aresta
+   * que segue no mesmo sentido (ruas de mão dupla têm uma aresta para cada lado).
+   */
+  nearest(x: number, z: number, r = 40, yaw?: number): { edge: number; s: number; d: number } | null {
+    const hx = yaw === undefined ? 0 : Math.sin(yaw), hz = yaw === undefined ? 0 : Math.cos(yaw);
+    let bestScore = Infinity;
     let best: { edge: number; s: number; d: number } | null = null;
     for (const id of this.edgesNear(x, z, r)) {
       const e = this.edges[id];
@@ -181,7 +186,11 @@ export class RoadGraph {
         const l2 = dx * dx + dz * dz || 1e-9;
         const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
         const d = Math.hypot(x - ax - dx * t, z - az - dz * t);
-        if (!best || d < best.d) best = { edge: id, s: e.acum[j] + t * Math.sqrt(l2), d };
+        const contra = (dx * hx + dz * hz) / Math.sqrt(l2) < -0.2 ? 12 : 0;
+        if (d + contra < bestScore) {
+          bestScore = d + contra;
+          best = { edge: id, s: e.acum[j] + t * Math.sqrt(l2), d };
+        }
       }
     }
     return best;

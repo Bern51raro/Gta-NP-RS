@@ -46,7 +46,7 @@ def bind(o, bone):
     return o
 
 
-def build_body():
+def build_body(variant='civil'):
     pele = H.mat("Pele", H.hexc(0xc89a7a), 0.7)
     camisa = H.mat("Camisa", H.hexc(0x3f6fa8), 0.85)
     calca = H.mat("Calca", H.hexc(0x2d3442), 0.85)
@@ -88,6 +88,20 @@ def build_body():
     parts.append(bind(H.box("nose", (0.03, 0.04, 0.045), (0, -0.112, 1.645), pele), "head"))
     for x in (-0.038, 0.038):
         parts.append(bind(H.box("eye", (0.022, 0.01, 0.016), (x, -0.104, 1.675), cabelo), "head"))
+    if variant == 'policial':
+        quepe = H.mat("Quepe", H.hexc(0x1d2a44), 0.7)
+        cinto = H.mat("Cinto", H.hexc(0x151515), 0.5)
+        dist = H.mat("Distintivo", H.hexc(0xd8b040), 0.3, 0.8)
+        cap = H.cyl("cap", 0.118, 0.07, (0, 0.005, 1.765), quepe, verts=12, r2=0.125)
+        parts.append(bind(cap, "head"))
+        parts.append(bind(H.cyl("capband", 0.112, 0.04, (0, 0.005, 1.72), cinto, verts=12), "head"))
+        visor = H.box("visor", (0.17, 0.09, 0.015), (0, -0.115, 1.715), cinto, rot=(math.radians(-12), 0, 0))
+        parts.append(bind(visor, "head"))
+        parts.append(bind(H.box("belt", (0.36, 0.225, 0.06), (0, 0, 1.03), cinto), "hips"))
+        parts.append(bind(H.box("holster", (0.06, 0.1, 0.16), (-0.2, 0.02, 0.97), cinto), "hips"))
+        parts.append(bind(H.box("badge", (0.05, 0.01, 0.06), (0.09, -0.115, 1.36), dist), "spine"))
+        for x in (-1, 1):
+            parts.append(bind(H.box("epaulet", (0.09, 0.12, 0.012), (x * 0.17, 0, 1.455), quepe), "spine"))
     body = H.join(parts, "pedestre")
     return body
 
@@ -133,23 +147,24 @@ def cycle(n, fn):
 
 
 FPS_CYCLE = [24]
+# sinal da rotação em X que leva o braço para a frente (conferido na renderização)
+AIM_SIGN = -1
 
 
 def gait(t, amp_thigh, knee_swing, knee_base, amp_arm, elbow, lean, bob):
+    """Ciclo de passada. Rotação +X leva o membro para trás (conferido na renderização)."""
     s = math.sin(2 * math.pi * t)
     c = math.cos(2 * math.pi * t)
-    # perna esquerda vai à frente quando s > 0; o joelho dobra na volta (fase de balanço)
-    swingL = max(0.0, -c) if s > 0 else 0.0
-    swingR = max(0.0, c) if s < 0 else 0.0
-    kneeL = knee_base + knee_swing * max(0.0, math.sin(2 * math.pi * t - math.pi / 2 + math.pi))
-    kneeR = knee_base + knee_swing * max(0.0, math.sin(2 * math.pi * t - math.pi / 2))
+    # o joelho dobra quando a perna volta de trás para a frente (fase de balanço)
+    kneeL = knee_base + knee_swing * max(0.0, -c)
+    kneeR = knee_base + knee_swing * max(0.0, c)
     return {
         "thigh.L": (amp_thigh * s, 0, 0), "thigh.R": (-amp_thigh * s, 0, 0),
-        "shin.L": (-kneeL, 0, 0), "shin.R": (-kneeR, 0, 0),
-        "foot.L": (kneeL * 0.25 - amp_thigh * s * 0.3, 0, 0), "foot.R": (kneeR * 0.25 + amp_thigh * s * 0.3, 0, 0),
+        "shin.L": (kneeL, 0, 0), "shin.R": (kneeR, 0, 0),
+        "foot.L": (-kneeL * 0.3, 0, 0), "foot.R": (-kneeR * 0.3, 0, 0),
         "upperarm.L": (-amp_arm * s, 0, 4), "upperarm.R": (amp_arm * s, 0, -4),
-        "forearm.L": (elbow, 0, 0), "forearm.R": (elbow, 0, 0),
-        "spine": (lean, 3 * s, 0), "neck": (-lean * 0.6, 0, 0),
+        "forearm.L": (-elbow, 0, 0), "forearm.R": (-elbow, 0, 0),
+        "spine": (-lean, 3 * s, 0), "neck": (lean * 0.6, 0, 0),
         "hips@loc": (0, bob * abs(c), 0),
     }
 
@@ -163,18 +178,32 @@ def build_animations(arm):
     key_action(arm, "Idle", 48, cycle(4, lambda t: {
         "spine": (1.5 * math.sin(2 * math.pi * t), 0, 0),
         "upperarm.L": (0, 0, 5 + 1.2 * math.sin(2 * math.pi * t)), "upperarm.R": (0, 0, -5 - 1.2 * math.sin(2 * math.pi * t)),
-        "forearm.L": (8, 0, 0), "forearm.R": (8, 0, 0), "head": (2 * math.sin(2 * math.pi * t + 1), 0, 0),
+        "forearm.L": (-8, 0, 0), "forearm.R": (-8, 0, 0), "head": (2 * math.sin(2 * math.pi * t + 1), 0, 0),
+    }))
+    # mirando com a pistola (braço direito esticado à frente, esquerdo apoiando)
+    FPS_CYCLE[0] = 24
+    key_action(arm, "Aim", 24, cycle(2, lambda t: {
+        "upperarm.R": (AIM_SIGN * 85, 0, -12), "forearm.R": (0, 0, 0), "hand.R": (0, 0, 0),
+        "upperarm.L": (AIM_SIGN * 75, 0, 28), "forearm.L": (AIM_SIGN * 25, 0, 0),
+        "spine": (0, -8, 0), "head": (0, 8, 0),
+        "thigh.L": (-8, 0, 0), "thigh.R": (6, 0, 0), "shin.R": (6, 0, 0),
+    }))
+    # rendido: mãos para o alto
+    key_action(arm, "Rendido", 24, cycle(2, lambda t: {
+        "upperarm.L": (AIM_SIGN * 160, 0, 15), "upperarm.R": (AIM_SIGN * 160, 0, -15),
+        "forearm.L": (AIM_SIGN * 20, 0, 0), "forearm.R": (AIM_SIGN * 20, 0, 0),
+        "head": (-5, 0, 0),
     }))
 
 
-def build():
+def build(variant='civil'):
     H.reset()
     for a in list(bpy.data.actions): bpy.data.actions.remove(a)
     for a in list(bpy.data.armatures):
         if a.users == 0: bpy.data.armatures.remove(a)
     sc = bpy.context.scene
     sc.render.fps = FPS
-    body = build_body()
+    body = build_body(variant)
     arm = build_armature()
     body.parent = arm
     mod = body.modifiers.new("rig", 'ARMATURE'); mod.object = arm
@@ -183,6 +212,7 @@ def build():
 
 
 def export(name="pedestre"):
+    """Exporta corpo + esqueleto + animações."""
     path = os.path.join(H.OUT, name + ".glb")
     bpy.ops.object.select_all(action='DESELECT')
     for o in bpy.context.scene.objects:

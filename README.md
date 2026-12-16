@@ -58,7 +58,7 @@ docs/            decisões do projeto
 - [x] Personagem animado (andar, correr, parado)
 - [x] Fase 2: carros com física, entrar e sair, câmera de carro (falta dano)
 - [x] Fase 3: tráfego e pedestres (carros seguem as ruas, pedestres nas calçadas, atropelar, bater e roubar carros)
-- [ ] Fase 4: armas, assaltos e polícia
+- [x] Fase 4: armas (soco, pistola, escopeta, fuzil), estrelas de procurado, polícia que persegue, atira e prende, assaltos a lojas e bancos com cofre (loja de armas, oficina e esconderijo ficam para depois)
 - [ ] Fase 5: HUD completo, salvar, áudio e versão 1.0
 
 Dados do mapa © colaboradores do OpenStreetMap, licença ODbL. Relevo: Copernicus DEM GLO-30 © ESA. Origem dos modelos 3D em [docs/creditos.md](docs/creditos.md).

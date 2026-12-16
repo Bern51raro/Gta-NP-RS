@@ -4,7 +4,23 @@ import { events } from './events';
  * Teclado e mouse. As ações são nomeadas (frente, correr...) para que
  * depois seja fácil adicionar controle de videogame e remapear teclas.
  */
-export type Action = 'frente' | 'tras' | 'esquerda' | 'direita' | 'correr' | 'pular' | 'entrar' | 'resetar';
+export type Action =
+  | 'frente'
+  | 'tras'
+  | 'esquerda'
+  | 'direita'
+  | 'correr'
+  | 'pular'
+  | 'entrar'
+  | 'resetar'
+  | 'atirar'
+  | 'mirar'
+  | 'arma1'
+  | 'arma2'
+  | 'arma3'
+  | 'arma4'
+  | 'proximaArma'
+  | 'armaAnterior';
 
 const KEYMAP: Record<string, Action> = {
   KeyW: 'frente',
@@ -20,7 +36,12 @@ const KEYMAP: Record<string, Action> = {
   Space: 'pular', // no carro: freio de mão
   KeyF: 'entrar',
   KeyE: 'entrar',
-  KeyR: 'resetar',
+  KeyR: 'resetar', // a pé: recarregar
+  Digit1: 'arma1',
+  Digit2: 'arma2',
+  Digit3: 'arma3',
+  Digit4: 'arma4',
+  KeyQ: 'armaAnterior',
 };
 
 export class Input {
@@ -52,11 +73,36 @@ export class Input {
       this.pointerLocked = document.pointerLockElement === target;
       events.emit('ponteiro_travado', { travado: this.pointerLocked });
     });
+    // botão esquerdo atira, direito mira (só com o mouse travado no jogo)
+    const BOTAO: Record<number, Action> = { 0: 'atirar', 2: 'mirar' };
+    window.addEventListener('mousedown', (e) => {
+      const a = BOTAO[e.button];
+      if (!a || !this.pointerLocked) return;
+      if (!this.down.has(a)) this.pressedThisStep.add(a);
+      this.down.add(a);
+    });
+    window.addEventListener('mouseup', (e) => {
+      const a = BOTAO[e.button];
+      if (a) this.down.delete(a);
+    });
+    window.addEventListener('contextmenu', (e) => e.preventDefault());
+    window.addEventListener('wheel', (e) => {
+      if (!this.pointerLocked || !e.deltaY) return;
+      this.pressedThisStep.add(e.deltaY > 0 ? 'proximaArma' : 'armaAnterior');
+    });
     document.addEventListener('mousemove', (e) => {
       if (!this.pointerLocked) return;
       this.mouseDX += e.movementX;
       this.mouseDY += e.movementY;
     });
+  }
+
+  /** Para testes automáticos: aperta ou solta uma ação. */
+  simulate(action: Action, down: boolean): void {
+    if (down) {
+      if (!this.down.has(action)) this.pressedThisStep.add(action);
+      this.down.add(action);
+    } else this.down.delete(action);
   }
 
   isDown(action: Action): boolean {

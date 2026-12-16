@@ -108,4 +108,18 @@ export const SEDAN: VehicleSpec = {
   velocidadeMaxima: 50, // ~180 km/h
 };
 
-export const VEHICLE_SPECS = [HATCH, SEDAN, ESPORTIVO];
+/** Viatura da polícia: sedã com motor mais forte e giroflex (modelo do Blender). */
+export const VIATURA: VehicleSpec = {
+  ...SEDAN,
+  id: 'viatura',
+  nome: 'Viatura',
+  modelo: 'models/vehicles/viatura.glb',
+  materialLataria: undefined,
+  massa: 1350,
+  forcaMotor: 4300,
+  forcaFreio: 60,
+  aderencia: 2.1,
+  velocidadeMaxima: 55, // ~200 km/h
+};
+
+export const VEHICLE_SPECS = [HATCH, SEDAN, ESPORTIVO, VIATURA];

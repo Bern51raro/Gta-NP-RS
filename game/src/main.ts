@@ -12,7 +12,7 @@ import { roadSpotsNear } from './world/spawn';
 import { placeLandmarks, planLandmarks } from './world/landmarks';
 import { Player } from './player/player';
 import { CharacterModel } from './player/characterModel';
-import { IN_CAR, ON_FOOT, ThirdPersonCamera } from './player/thirdPersonCamera';
+import { IN_CAR, ON_FOOT, ThirdPersonCamera, type CameraProfile } from './player/thirdPersonCamera';
 import { Vehicle } from './vehicles/vehicle';
 import { ESPORTIVO, HATCH, SEDAN } from './vehicles/specs';
 import { NEUTRO, type DriveInput } from './vehicles/vehiclePhysics';
@@ -20,9 +20,19 @@ import { Hud } from './ui/hud';
 import { RoadGraph, ruaDeCarro, ruaDePedestre } from './ai/roadGraph';
 import { TrafficSystem, type TrafficCar, type Obstacle } from './ai/traffic';
 import { PedestrianSystem, type Threat } from './ai/pedestrians';
+import { Combat, rayCapsule, type Target } from './combat/combat';
+import { ARMAS, Inventory, ORDEM } from './combat/weapons';
+import { Wanted, type Crime } from './crime/wanted';
+import { PoliceSystem } from './ai/police';
+import { Interiors } from './world/interiors';
+import { PlayerWeapon } from './player/playerWeapon';
 
 /** Distância máxima até a porta para poder entrar no carro (m). */
 const ENTER_DISTANCE = 3.0;
+/** Câmera de mira: mais perto, por cima do ombro. */
+const AIM: CameraProfile = { distance: 2.0, pivotHeight: 1.55, shoulder: 0.75, fov: 50 };
+/** Hospital (onde o jogador volta depois de morrer). */
+const HOSPITAL = { x: -565, z: -188 };
 
 async function main() {
   const canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -38,6 +48,13 @@ async function main() {
   let cityKit: CityKit | null = null;
   let traffic: TrafficSystem | null = null;
   let peds: PedestrianSystem | null = null;
+  let police: PoliceSystem | null = null;
+  let interiors: Interiors | null = null;
+  let heightAt = (_x: number, _z: number) => 0;
+  /** Ponto na calçada mais perto (para voltar do hospital ou da delegacia). */
+  let naCalcada = (x: number, z: number) => new THREE.Vector3(x, heightAt(x, z), z);
+  const combat = new Combat(physics, gfx.scene);
+  const wanted = new Wanted();
   let carSpots = [
     { x: -4, y: 0.4, z: -2, yaw: 0 },
     { x: 6, y: 0.4, z: -14, yaw: Math.PI / 2 },
@@ -56,6 +73,7 @@ async function main() {
     const marcos = planLandmarks(city);
     const built = buildCity(city, heights, physics, gfx.renderer, { predios: marcos.excluirPredios, circulos: marcos.excluirCirculos }, kit);
     gfx.scene.add(built.group);
+    heightAt = (x, z) => built.grid.sample(x, z);
     await placeLandmarks(marcos, built.grid, physics, built.group);
     // Começa na Praça das Flores, com carros nas ruas em volta
     const praca = city.marcos.find((m) => m.nome === 'Praça das Flores') ?? { x: 0, z: 0, y: 0 };
@@ -70,19 +88,44 @@ async function main() {
     if (!new URLSearchParams(location.search).has('semtransito')) {
       const ruas = RoadGraph.fromCity(city, { incluir: ruaDeCarro, maoUnica: true });
       const calcadas = RoadGraph.fromCity(city, { incluir: ruaDePedestre, maoUnica: false });
+      naCalcada = (x, z) => {
+        const n = calcadas.nearest(x, z, 150);
+        if (!n) return new THREE.Vector3(x, heightAt(x, z), z);
+        const smp = calcadas.sample(n.edge, n.s, { x: 0, y: 0, z: 0, dx: 0, dz: 1 });
+        return new THREE.Vector3(smp.x, smp.y, smp.z);
+      };
       await Promise.all([TrafficSystem.preload(), PedestrianSystem.preload()]);
       traffic = new TrafficSystem(physics, gfx.scene, ruas);
       peds = new PedestrianSystem(gfx.scene, calcadas, (x, z) => built.grid.sample(x, z));
+      const ruasPolicia = RoadGraph.fromCity(city, { incluir: ruaDeCarro, maoUnica: false });
+      await PoliceSystem.preload();
+      police = new PoliceSystem(physics, gfx.scene, ruasPolicia, combat, wanted);
       console.info(`Trânsito: ${ruas.edges.length} trechos de rua, ${calcadas.edges.length} de calçada`);
     }
+    // Lojas e bancos com porta (interiores)
+    interiors = new Interiors(physics, gfx.scene, {
+      teleport: (pos, yaw) => {
+        player.showAt(pos, yaw);
+        cam.yaw = yaw + Math.PI;
+      },
+      alarme: (tipo, porta) => {
+        wanted.commit(tipo === 'banco' ? 'assalto_banco' : 'assalto_loja', porta);
+        hud.show('ALARME!', 'A polícia está a caminho', '#ff5050', 3);
+      },
+      atendenteFerido: (morreu, autor, porta) => {
+        if (autor === 'jogador') wanted.commit(morreu ? 'matar_civil' : 'ferir_civil', porta);
+      },
+    });
+    await interiors.load(city, RoadGraph.fromCity(city, { incluir: ruaDeCarro, maoUnica: false }));
     console.info(`Cidade: ${built.stats.ruas} ruas, ${built.stats.predios} prédios (${kit?.predios ?? 0} com modelo do kit), ${built.stats.arvores} árvores`);
   }
 
   // Carros populares nas ruas; o esportivo fica como o "carro raro" da praça
   const carColors = [0xb8bcc2, 0x7a1e22, 0x1d3f8f, 0xe8e8e8, 0x2b2b2b, 0x3f6b4a];
   const carSpecs = [HATCH, SEDAN, ESPORTIVO, HATCH, SEDAN, HATCH];
-  const [character, ...cars] = await Promise.all([
+  const [character, weapon, ...cars] = await Promise.all([
     CharacterModel.load(),
+    PlayerWeapon.create(gfx.scene),
     ...carSpots.map((s, i) => Vehicle.create(physics, carSpecs[i % carSpecs.length], { x: s.x, y: s.y, z: s.z }, s.yaw, carColors[i % carColors.length])),
   ]);
   for (const car of cars) gfx.scene.add(car.object);
@@ -91,13 +134,87 @@ async function main() {
   const cam = new ThirdPersonCamera(gfx.camera, physics);
   let driving: Vehicle | null = null;
 
+  // ---------- jogador: vida, dinheiro, armas ----------
+  const stats = { vida: 100, colete: 0, dinheiro: 0 };
+  const inventory = new Inventory();
+  inventory.give('pistola', 45);
+  inventory.select('pistola');
+  const playerPos = new THREE.Vector3();
+  const playerTarget: Target = {
+    tipo: 'jogador',
+    get vivo() {
+      return stats.vida > 0;
+    },
+    pos: playerPos,
+    altura: 1.75,
+    raio: 0.35,
+    ferir(dano) {
+      // dentro do carro a lataria segura parte dos tiros
+      if (driving) dano *= 0.5;
+      const noColete = Math.min(stats.colete, dano);
+      stats.colete -= noColete;
+      stats.vida = Math.max(0, stats.vida - (dano - noColete));
+      document.body.classList.remove('dano');
+      void document.body.offsetWidth;
+      document.body.classList.add('dano');
+    },
+  };
+  combat.targets = function* () {
+    if (peds) yield* peds.peds;
+    if (police) yield* police.targets();
+    if (interiors) yield* interiors.targets();
+    yield playerTarget;
+  };
+
+  /** Onde um crime "aconteceu" para a polícia (a porta, se estiver num interior). */
+  const crimePoint = (): THREE.Vector3 => interiors?.atual?.porta ?? (driving ? driving.position : player.position);
+  const commit = (c: Crime) => wanted.commit(c, crimePoint());
+
+  let semAviso = false;
+  wanted.onChange = (n, antes) => {
+    events.emit('procurado', { estrelas: n });
+    if (semAviso) return;
+    if (n > antes) hud.show('★'.repeat(n), 'Procurado pela polícia', '#ffd23a', 2.5);
+    else if (n === 0) hud.show('Despistou a polícia', '', '#9be37a', 2.5);
+  };
+
+  // ---------- crimes a partir dos eventos ----------
+  let ultimaArma = inventory.atual;
+  events.on('tiro_disparado', (e) => {
+    if (e.autor === 'policia') {
+      peds?.panic(e.x, e.z, 30);
+      return;
+    }
+    if (ultimaArma === 'soco') return;
+    peds?.panic(e.x, e.z, 45);
+    // alguém ouviu? (pedestres ou policiais por perto)
+    const perto = (p: THREE.Vector3, r: number) => Math.hypot(p.x - e.x, p.z - e.z) < r;
+    const testemunha = (peds?.peds.some((p) => p.vivo && perto(p.pos, 40)) ?? false) || (police?.officers.some((o) => o.vivo && perto(o.pos, 70)) ?? false);
+    if (testemunha) commit('tiro');
+  });
+  events.on('pessoa_ferida', (e) => {
+    peds?.panic(e.x, e.z, 30);
+    if (e.autor !== 'jogador') return;
+    if (e.tipo === 'policial') commit(e.morreu ? 'matar_policial' : 'ferir_policial');
+    else if (e.morreu) commit('matar_civil');
+    else commit(ultimaArma === 'soco' ? 'agressao' : 'ferir_civil');
+  });
+  events.on('pedestre_atropelado', () => commit('atropelamento'));
+  events.on('carro_roubado', () => commit('roubo_carro'));
+  events.on('dinheiro', ({ valor }) => {
+    stats.dinheiro += valor;
+    hud.show(`+R$ ${valor.toLocaleString('pt-BR')}`, '', '#9be37a', 2);
+  });
+
   events.on('ponteiro_travado', ({ travado }) => document.body.classList.toggle('locked', travado));
+
+  const allCars = (): Vehicle[] => (police ? [...cars, ...police.vehicles] : cars);
 
   const nearestCar = (): Vehicle | null => {
     let best: Vehicle | null = null;
     let bestD = ENTER_DISTANCE;
     const door = new THREE.Vector3();
-    for (const car of cars) {
+    for (const car of allCars()) {
       const d = car.doorPosition(door).distanceTo(player.position);
       if (d < bestD) (best = car), (bestD = d);
     }
@@ -114,10 +231,28 @@ async function main() {
   };
 
   const enterCar = (car: Vehicle) => {
+    // viatura: deixa de ser da polícia, e no porta-malas tem uma escopeta
+    if (police?.release(car)) {
+      cars.push(car);
+      commit('roubo_carro');
+      if (!inventory.possui.has('escopeta')) hud.show('Escopeta', 'Achou uma escopeta na viatura', '#fff', 2.5);
+      inventory.give('escopeta', 12);
+    }
     driving = car;
     player.hide();
     events.emit('entrou_no_veiculo', { veiculo: car.spec.id });
     cam.setProfile(IN_CAR);
+  };
+
+  const exitCar = () => {
+    if (!driving) return;
+    // Sai pela porta do motorista; se estiver bloqueada, sai por cima
+    const exit = driving.doorPosition();
+    exit.y = driving.position.y + 0.2;
+    player.showAt(exit, driving.yaw);
+    events.emit('saiu_do_veiculo', { veiculo: driving.spec.id });
+    driving = null;
+    cam.setProfile(ON_FOOT);
   };
 
   // Roubar um carro do trânsito: o motorista desce correndo e o carro vira um carro com física
@@ -152,14 +287,45 @@ async function main() {
     events.on('batida', ({ x, z }) => p.panic(x, z, 30));
   }
 
+  // ---------- morte e prisão ----------
+  let fimDeJogo = 0; // segundos até voltar
+  let voltarEm: THREE.Vector3 = spawn;
+  const recomecar = (titulo: string, sub: string, cor: string, perda: number, onde: THREE.Vector3) => {
+    if (fimDeJogo > 0) return;
+    fimDeJogo = 3.5;
+    voltarEm = onde;
+    const perdeu = Math.round(stats.dinheiro * perda);
+    stats.dinheiro -= perdeu;
+    hud.show(titulo, `${sub}${perdeu ? ` · −R$ ${perdeu.toLocaleString('pt-BR')}` : ''}`, cor, 3.5);
+  };
+  const voltar = () => {
+    if (driving) exitCar();
+    interiors?.reset(tempo);
+    semAviso = true;
+    wanted.clear();
+    semAviso = false;
+    police?.clear();
+    stats.vida = 100;
+    stats.colete = 0;
+    const p = testMode ? voltarEm : naCalcada(voltarEm.x, voltarEm.z);
+    player.showAt(new THREE.Vector3(p.x, p.y + 0.3, p.z), Math.PI);
+    cam.yaw = 0;
+    cam.setProfile(ON_FOOT);
+  };
+  if (police)
+    police.onPreso = () => {
+      inventory.clear();
+      recomecar('PRESO', 'Perdeu as armas', '#7fb2ff', 0.15, spawn);
+    };
+
   const obstacles: Obstacle[] = [];
   const threats: Threat[] = [];
   const _fwd = new THREE.Vector3();
   const gatherAI = () => {
     obstacles.length = 0;
     threats.length = 0;
-    if (player.active) obstacles.push({ x: player.position.x, z: player.position.z, raio: 0.5, jogador: true });
-    for (const car of cars) {
+    if (player.active && !interiors?.dentro) obstacles.push({ x: player.position.x, z: player.position.z, raio: 0.5, jogador: true });
+    for (const car of allCars()) {
       const drv = car === driving;
       obstacles.push({ x: car.position.x, z: car.position.z, raio: car.spec.caixa[0], meioComprimento: car.spec.caixa[2], jogador: drv });
       const v = car.physics.forwardSpeed;
@@ -171,6 +337,7 @@ async function main() {
       }
     }
     if (peds) for (const p of peds.peds) obstacles.push({ x: p.pos.x, z: p.pos.z, raio: 0.4 });
+    if (police) for (const o of police.officers) if (o.vivo) obstacles.push({ x: o.pos.x, z: o.pos.z, raio: 0.4 });
     if (traffic)
       for (const t of traffic.cars)
         if (t.estado === 'batido' && t.speed > 2)
@@ -184,6 +351,70 @@ async function main() {
     freioDeMao: input.isDown('pular'),
   });
 
+  // ---------- mira e tiro ----------
+  let tempo = 0;
+  let mirando = false;
+  let poseTiro = 0; // atirar sem mirar segura a pose por um instante
+  const aimDir = new THREE.Vector3(0, 0, -1);
+  const peito = new THREE.Vector3();
+  const alvoMira = new THREE.Vector3();
+  const tiroDir = new THREE.Vector3();
+  const boca = new THREE.Vector3();
+
+  /** Ponto do mundo no centro da tela (para onde a bala vai). */
+  const pontoMirado = (out: THREE.Vector3): THREE.Vector3 => {
+    const o = gfx.camera.position;
+    let t = combat.worldDistance(o, aimDir, 150, player.collider);
+    for (const alvo of combat.targets()) {
+      if (alvo === playerTarget || !alvo.vivo) continue;
+      const h = rayCapsule(o, aimDir, alvo.pos, alvo.altura, alvo.raio, t);
+      if (h !== null && h < t) t = h;
+    }
+    return out.copy(o).addScaledVector(aimDir, t);
+  };
+
+  const updateCombat = (dt: number) => {
+    inventory.update(dt);
+    poseTiro = Math.max(0, poseTiro - dt);
+    const aPe = player.active && fimDeJogo <= 0;
+    if (!aPe) {
+      mirando = false;
+      player.aimYaw = null;
+      player.setAim(null);
+      return;
+    }
+    for (let i = 0; i < 4; i++) if (input.wasPressed(`arma${i + 1}` as 'arma1')) inventory.select(ORDEM[i]);
+    if (input.wasPressed('armaAnterior')) inventory.cycle(-1);
+    if (input.wasPressed('proximaArma')) inventory.cycle(1);
+    if (input.wasPressed('resetar')) inventory.reload();
+
+    gfx.camera.getWorldDirection(aimDir);
+    const def = inventory.def;
+    const quer = def.automatica ? input.isDown('atirar') : input.wasPressed('atirar');
+    const segurandoMira = input.isDown('mirar');
+    if (quer && def.id !== 'soco') poseTiro = 0.6;
+    mirando = def.id !== 'soco' && (segurandoMira || poseTiro > 0);
+    cam.setProfile(segurandoMira && def.id !== 'soco' ? AIM : ON_FOOT);
+    player.aimYaw = mirando ? Math.atan2(aimDir.x, aimDir.z) : null;
+    player.setAim(mirando ? aimDir : null);
+
+    if (quer && inventory.tryFire()) {
+      ultimaArma = def.id;
+      peito.copy(player.position).setY(player.position.y + 1.45);
+      if (def.id === 'soco') {
+        const f = player.facingYaw;
+        tiroDir.set(Math.sin(f), 0, Math.cos(f));
+        combat.fire(peito, tiroDir, def, 'jogador', player.collider, playerTarget);
+      } else {
+        pontoMirado(alvoMira);
+        tiroDir.subVectors(alvoMira, peito).normalize();
+        // sem mirar o tiro sai menos preciso
+        if (!segurandoMira) tiroDir.x += (Math.random() - 0.5) * 0.04;
+        combat.fire(peito, tiroDir.normalize(), def, 'jogador', player.collider, playerTarget, weapon.muzzle(boca));
+      }
+    }
+  };
+
   // Expõe o estado para testes automáticos e depuração no console.
   (window as unknown as { __game: unknown }).__game = {
     physics,
@@ -193,11 +424,22 @@ async function main() {
     gfx,
     input,
     cars,
+    combat,
+    wanted,
+    stats,
+    inventory,
+    playerTarget,
     get traffic() {
       return traffic;
     },
     get peds() {
       return peds;
+    },
+    get police() {
+      return police;
+    },
+    get interiors() {
+      return interiors;
     },
     get driving() {
       return driving;
@@ -206,19 +448,39 @@ async function main() {
 
   startLoop({
     fixedUpdate(dt) {
+      tempo += dt;
       const m = input.consumeMouse();
       cam.addMouse(m.dx, m.dy);
 
-      if (input.wasPressed('entrar')) {
-        if (driving) {
-          // Sai pela porta do motorista; se estiver bloqueada, sai por cima
-          const exit = driving.doorPosition();
-          exit.y = driving.position.y + 0.2;
-          player.showAt(exit, driving.yaw);
-          events.emit('saiu_do_veiculo', { veiculo: driving.spec.id });
-          driving = null;
-          cam.setProfile(ON_FOOT);
-        } else {
+      // morto ou preso: espera e volta
+      if (fimDeJogo > 0) {
+        fimDeJogo -= dt;
+        if (fimDeJogo <= 0) voltar();
+      } else if (stats.vida <= 0) {
+        if (driving) exitCar();
+        recomecar('MORREU', 'Acordou no hospital', '#ff4040', 0.1, new THREE.Vector3(HOSPITAL.x, 0, HOSPITAL.z));
+      }
+      const vivo = fimDeJogo <= 0;
+
+      // lojas e bancos (antes do carro: o F da porta tem prioridade)
+      let usouF = false;
+      if (interiors && vivo) {
+        const lojaAntes = interiors.atual;
+        const ganho = interiors.fixedUpdate(dt, {
+          pos: player.position,
+          aPe: player.active,
+          mira: mirando && inventory.atual !== 'soco' ? { origem: gfx.camera.position.clone(), dir: aimDir.clone() } : null,
+          interagir: input.wasPressed('entrar'),
+          segurando: input.isDown('entrar'),
+          tempo,
+        });
+        void ganho; // o dinheiro chega pelo evento 'dinheiro'
+        usouF = interiors.atual !== lojaAntes || (interiors.dentro && input.isDown('entrar'));
+      }
+
+      if (vivo && !usouF && input.wasPressed('entrar')) {
+        if (driving) exitCar();
+        else if (!interiors?.dentro) {
           const jack = nearestTraffic();
           const car = jack ? null : nearestCar();
           if (jack) jackCar(jack);
@@ -227,20 +489,38 @@ async function main() {
       }
 
       if (driving && input.wasPressed('resetar')) driving.physics.reset();
-      if (player.active) player.fixedUpdate(dt, input, cam.yaw);
-      for (const car of cars) car.fixedUpdate(dt, car === driving ? readDrive() : { ...NEUTRO, freioDeMao: true });
-      const focus = driving ? driving.position : player.position;
-      if (traffic || peds) gatherAI();
+      updateCombat(dt);
+      if (player.active && vivo) player.fixedUpdate(dt, input, cam.yaw);
+      for (const car of cars) car.fixedUpdate(dt, car === driving && vivo ? readDrive() : { ...NEUTRO, freioDeMao: true });
+
+      // onde o jogador "está" para o mundo lá fora
+      playerPos.copy(driving ? driving.position : player.position);
+      const focus = interiors?.atual?.porta ?? playerPos;
+      if (traffic || peds || police) gatherAI();
       traffic?.fixedUpdate(dt, focus, obstacles, driving ? driving.physics.collider : null, driving ? driving.position : null);
       peds?.fixedUpdate(dt, focus, threats);
+      if (police && vivo) {
+        police.fixedUpdate(dt, {
+          pos: focus,
+          carro: driving,
+          velocidade: driving ? Math.abs(driving.physics.forwardSpeed) : player.speed,
+          colisor: driving ? driving.physics.collider : player.collider,
+          alvo: playerTarget,
+          dentro: !!interiors?.dentro,
+        });
+      }
+      wanted.update(dt, focus, police?.visto ?? false);
       physics.step(dt);
       for (const car of cars) car.afterPhysics();
+      police?.afterPhysics();
       input.endStep();
     },
     render(alpha, frameTime) {
       for (const car of cars) car.syncVisual(alpha);
       traffic?.syncVisual(alpha, frameTime);
       peds?.syncVisual(frameTime, gfx.camera.position);
+      police?.syncVisual(alpha, frameTime);
+      interiors?.syncVisual(frameTime, gfx.camera.position);
       if (driving) {
         cam.update(driving.position, frameTime, driving.physics.collider, driving.yaw);
         gfx.followWithSun(driving.position);
@@ -249,18 +529,39 @@ async function main() {
         cam.update(player.position, frameTime, player.collider);
         gfx.followWithSun(player.position);
       }
+      weapon.set(inventory.atual);
+      weapon.update(player.handPosition(), player.facingYaw, mirando ? aimDir : null, player.active);
+      combat.update(frameTime);
       cityKit?.update(gfx.camera.position);
       gfx.render();
+      const def = ARMAS[inventory.atual];
       hud.update(frameTime, gfx.renderer, {
-        position: driving ? driving.position : player.position,
+        position: playerPos,
         speedKmh: driving ? Math.abs(driving.speedKmh) : player.speed * 3.6,
-        prompt: driving
-          ? 'F sair · Espaço freio de mão · R desvirar'
-          : nearestTraffic()
-            ? 'F roubar o carro'
-            : nearestCar()
-              ? 'F entrar no carro'
-              : '',
+        prompt:
+          fimDeJogo > 0
+            ? ''
+            : interiors?.prompt
+              ? interiors.prompt
+              : driving
+                ? 'F sair · Espaço freio de mão · R desvirar'
+                : nearestTraffic()
+                  ? 'F roubar o carro'
+                  : nearestCar()
+                    ? police?.vehicles.includes(nearestCar()!)
+                      ? 'F roubar a viatura'
+                      : 'F entrar no carro'
+                    : '',
+        estrelas: wanted.estrelas,
+        sumindo: wanted.estrelas > 0 && !(police?.visto ?? false),
+        dinheiro: stats.dinheiro,
+        vida: stats.vida,
+        colete: stats.colete,
+        arma: def.nome,
+        municao: def.id === 'soco' ? '' : inventory.recarregandoAgora ? 'recarregando…' : `${inventory.pente[def.id]} / ${inventory.reserva[def.id]}`,
+        mirando: mirando && input.isDown('mirar'),
+        assalto: interiors?.progresso ?? -1,
+        noCarro: !!driving,
       });
     },
   });

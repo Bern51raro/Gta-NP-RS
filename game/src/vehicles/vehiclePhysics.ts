@@ -157,6 +157,14 @@ export class VehiclePhysics {
     this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
   }
 
+  /** Põe o carro parado num lugar (IA desatolando longe da vista). */
+  place(x: number, y: number, z: number, yaw: number): void {
+    this.body.setTranslation({ x, y, z }, true);
+    this.body.setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }, true);
+    this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+  }
+
   dispose(): void {
     this.physics.world.removeVehicleController(this.controller);
     this.physics.world.removeRigidBody(this.body);

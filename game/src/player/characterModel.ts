@@ -15,6 +15,10 @@ export class CharacterModel {
   private readonly mixer: THREE.AnimationMixer;
   private readonly actions: Record<Clip, THREE.AnimationAction>;
   private weights: Record<Clip, number> = { Idle: 1, Walk: 0, Run: 0 };
+  /** Direção da mira no mundo; com valor, os braços apontam a arma para lá. */
+  aimDir: THREE.Vector3 | null = null;
+  private readonly bones: Record<string, THREE.Bone | undefined> = {};
+  private readonly rest = new Map<THREE.Bone, THREE.Quaternion>();
 
   private constructor(scene: THREE.Object3D, clips: THREE.AnimationClip[]) {
     // Modelos do Mixamo exportados olham para -Z; o jogo usa +Z como frente.
@@ -38,6 +42,42 @@ export class CharacterModel {
     };
     this.actions = { Idle: get('Idle'), Walk: get('Walk'), Run: get('Run') };
     this.apply();
+    // ossos dos braços (esqueleto do Mixamo) para a pose de mira
+    for (const n of ['RightArm', 'RightForeArm', 'RightHand', 'LeftArm', 'LeftForeArm', 'LeftHand']) {
+      const b = scene.getObjectByName('mixamorig' + n) as THREE.Bone | undefined;
+      this.bones[n] = b;
+      if (b) this.rest.set(b, b.quaternion.clone());
+    }
+  }
+
+  /** Posição da mão direita no mundo (onde fica a arma). */
+  handPosition(target = new THREE.Vector3()): THREE.Vector3 {
+    const h = this.bones.RightHand;
+    return h ? h.getWorldPosition(target) : this.object.getWorldPosition(target).setY(target.y + 1.1);
+  }
+
+  /** Aponta o osso para uma direção do mundo (o eixo +Y do osso segue o osso). */
+  private point(bone: THREE.Bone | undefined, dir: THREE.Vector3): void {
+    if (!bone?.parent) return;
+    bone.parent.updateWorldMatrix(true, false);
+    const pq = bone.parent.getWorldQuaternion(new THREE.Quaternion());
+    const wq = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+    bone.quaternion.copy(pq.invert().multiply(wq));
+  }
+
+  private applyAim(): void {
+    const d = this.aimDir;
+    if (!d) return;
+    const b = this.bones;
+    this.point(b.RightArm, d);
+    const lado = new THREE.Vector3().crossVectors(d, new THREE.Vector3(0, 1, 0)).normalize();
+    this.point(b.LeftArm, d.clone().addScaledVector(lado, 0.55).normalize());
+    for (const n of ['RightForeArm', 'LeftForeArm', 'RightHand']) {
+      const bone = b[n];
+      if (bone) bone.quaternion.copy(this.rest.get(bone)!);
+    }
+    const lf = b.LeftForeArm;
+    if (lf) lf.quaternion.copy(this.rest.get(lf)!);
   }
 
   static async load(path = CHARACTER_MODEL): Promise<CharacterModel> {
@@ -64,6 +104,7 @@ export class CharacterModel {
     this.actions.Run.timeScale = THREE.MathUtils.clamp(speed / runSpeed, 0.7, 1.2);
     this.apply();
     this.mixer.update(dt);
+    this.applyAim();
   }
 
   private apply(): void {

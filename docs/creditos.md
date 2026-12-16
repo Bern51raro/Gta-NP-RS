@@ -4,5 +4,9 @@
 | --- | --- | --- |
 | `game/public/models/characters/soldier.glb` | Exemplos do [three.js](https://github.com/mrdoob/three.js/tree/dev/examples/models/gltf) (personagem e animações do Mixamo) | Provisório até o protagonista definitivo |
 | `game/public/models/characters/pedestre.glb` | Feito no Blender para o jogo (`tools/blender/np_pedestre.py`), com esqueleto e animações próprias | Cores da roupa e da pele sorteadas no jogo |
+| `game/public/models/characters/policial.glb` | Feito no Blender (`tools/blender/np_pedestre.py`, variante policial) | Farda, quepe, cinto e distintivo |
+| `game/public/models/vehicles/viatura.glb` | Feito no Blender (`tools/blender/np_fase4.py`) | Sedan branco com faixa azul e giroflex |
+| `game/public/models/armas/*.glb` | Feitos no Blender (`tools/blender/np_fase4.py`) | Pistola, escopeta e fuzil |
+| `game/public/models/interiores/*.glb` | Feitos no Blender (`tools/blender/np_fase4.py`) | Interior de loja e de banco (com cofre) |
 | `game/public/models/vehicles/esportivo.glb` | Exemplos do [three.js](https://github.com/mrdoob/three.js/tree/dev/examples/models/gltf) (ferrari.glb) | Muito detalhado (~450 mil triângulos); trocar por carros mais leves antes do tráfego |
 | `game/public/draco/` | Decodificador Draco do three.js | Descompacta modelos GLB comprimidos |
