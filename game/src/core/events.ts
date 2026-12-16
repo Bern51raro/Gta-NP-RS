@@ -6,6 +6,8 @@ export interface GameEvents {
   jogador_pulou: { x: number; y: number; z: number };
   jogador_aterrissou: { velocidadeQueda: number };
   ponteiro_travado: { travado: boolean };
+  entrou_no_veiculo: { veiculo: string };
+  saiu_do_veiculo: { veiculo: string };
 }
 
 type Handler<T> = (payload: T) => void;

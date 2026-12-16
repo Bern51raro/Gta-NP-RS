@@ -2,9 +2,10 @@ import * as THREE from 'three';
 import type { Physics } from '../physics/physics';
 import type { Input } from '../core/input';
 import { events } from '../core/events';
+import type { CharacterModel } from './characterModel';
 
-const WALK_SPEED = 3.2; // m/s
-const RUN_SPEED = 7.0; // m/s
+export const WALK_SPEED = 2.0; // m/s
+export const RUN_SPEED = 6.2; // m/s
 const JUMP_SPEED = 5.2; // m/s
 const GRAVITY = 20; // m/s², um pouco acima do real para o pulo não parecer "lunar"
 const TURN_RATE = 12; // quão rápido o corpo gira para a direção do movimento
@@ -19,7 +20,7 @@ const FOOT_OFFSET = HALF_HEIGHT + RADIUS;
 /**
  * Jogador a pé, movido pelo controlador de personagem cinemático do Rapier
  * (sobe degraus, anda em ladeira, gruda no chão ao descer).
- * O visual é provisório até chegarem os modelos com animação do Mixamo.
+ * O visual é um CharacterModel animado (esqueleto padrão do Mixamo).
  */
 export class Player {
   readonly object = new THREE.Group();
@@ -28,7 +29,9 @@ export class Player {
   private readonly controller;
 
   private velocity = new THREE.Vector3();
-  private grounded = false;
+  grounded = false;
+  /** Falso enquanto o jogador está dentro de um carro. */
+  active = true;
   private facing = Math.PI; // começa de costas para a câmera
   private readonly prevPos = new THREE.Vector3();
   private readonly currPos = new THREE.Vector3();
@@ -37,6 +40,7 @@ export class Player {
     physics: Physics,
     scene: THREE.Scene,
     spawn: THREE.Vector3,
+    private readonly model: CharacterModel,
   ) {
     const { rapier: R, world } = physics;
     this.body = world.createRigidBody(
@@ -51,7 +55,7 @@ export class Player {
     this.controller.setMinSlopeSlideAngle(THREE.MathUtils.degToRad(45));
     this.controller.setApplyImpulsesToDynamicBodies(true);
 
-    this.object.add(buildPlaceholderModel());
+    this.object.add(model.object);
     scene.add(this.object);
 
     const t = this.body.translation();
@@ -135,34 +139,29 @@ export class Player {
   }
 
   /** Interpola entre os dois últimos passos de física para um movimento liso. */
-  syncVisual(alpha: number, time: number): void {
+  syncVisual(alpha: number, frameTime: number): void {
     this.object.position.lerpVectors(this.prevPos, this.currPos, alpha);
     this.object.rotation.y = this.facing;
-    // Balanço simples de caminhada, até chegarem as animações
-    const bob = this.grounded ? Math.sin(time * (this.speed > 4 ? 14 : 9)) * Math.min(this.speed / RUN_SPEED, 1) * 0.06 : 0;
-    this.object.children[0].position.y = Math.abs(bob);
+    this.model.update(frameTime, this.speed, this.grounded, WALK_SPEED, RUN_SPEED);
   }
-}
 
-function buildPlaceholderModel(): THREE.Object3D {
-  const g = new THREE.Group();
-  const skin = new THREE.MeshStandardMaterial({ color: 0xe0b48f, roughness: 0.7 });
-  const shirt = new THREE.MeshStandardMaterial({ color: 0x2f6db5, roughness: 0.8 });
-  const pants = new THREE.MeshStandardMaterial({ color: 0x2a2f3a, roughness: 0.9 });
-
-  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 0.5, 6, 12), shirt);
-  torso.position.y = 1.2;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 16, 12), skin);
-  head.position.y = 1.72;
-  const legs = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.55, 6, 12), pants);
-  legs.position.y = 0.5;
-  // Nariz para mostrar a frente (+Z)
-  const nose = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.1), skin);
-  nose.position.set(0, 1.72, 0.18);
-
-  for (const m of [torso, head, legs, nose]) {
-    m.castShadow = true;
-    g.add(m);
+  /** Entra no carro: some do mundo e para de colidir. */
+  hide(): void {
+    this.active = false;
+    this.object.visible = false;
+    this.collider.setEnabled(false);
+    this.velocity.set(0, 0, 0);
   }
-  return g;
+
+  /** Sai do carro no ponto indicado, virado para `facing`. */
+  showAt(feet: THREE.Vector3, facing: number): void {
+    this.active = true;
+    this.object.visible = true;
+    this.collider.setEnabled(true);
+    this.body.setTranslation({ x: feet.x, y: feet.y + FOOT_OFFSET, z: feet.z }, true);
+    this.currPos.copy(feet);
+    this.prevPos.copy(feet);
+    this.facing = facing;
+    this.grounded = false;
+  }
 }

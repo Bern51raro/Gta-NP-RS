@@ -1,10 +1,10 @@
 import { events } from './events';
 
 /**
- * Teclado e mouse. As ações são nomeadas (andarFrente, correr...) para que
+ * Teclado e mouse. As ações são nomeadas (frente, correr...) para que
  * depois seja fácil adicionar controle de videogame e remapear teclas.
  */
-export type Action = 'frente' | 'tras' | 'esquerda' | 'direita' | 'correr' | 'pular';
+export type Action = 'frente' | 'tras' | 'esquerda' | 'direita' | 'correr' | 'pular' | 'entrar' | 'resetar';
 
 const KEYMAP: Record<string, Action> = {
   KeyW: 'frente',
@@ -17,7 +17,10 @@ const KEYMAP: Record<string, Action> = {
   ArrowRight: 'direita',
   ShiftLeft: 'correr',
   ShiftRight: 'correr',
-  Space: 'pular',
+  Space: 'pular', // no carro: freio de mão
+  KeyF: 'entrar',
+  KeyE: 'entrar',
+  KeyR: 'resetar',
 };
 
 export class Input {

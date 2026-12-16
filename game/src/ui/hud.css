@@ -6,3 +6,5 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-f
 body.locked #hud-help { opacity: .25; }
 #loading { position: fixed; inset: 0; display: grid; place-items: center; color: #fff; font-size: 20px; background: #111; }
 #loading.hidden { display: none; }
+#hud-speed { position: absolute; right: 24px; bottom: 20px; font: 700 28px/1 system-ui, sans-serif; letter-spacing: .02em; }
+#hud-prompt { position: absolute; left: 50%; bottom: 72px; transform: translateX(-50%); font-size: 15px; background: rgba(0,0,0,.5); padding: 6px 14px; border-radius: 6px; opacity: 0; transition: opacity .2s; }

@@ -17,7 +17,7 @@ npm run dev
 
 Abra o endereço que aparecer (normalmente http://localhost:5173).
 
-**Controles:** clique na tela para controlar a câmera com o mouse · WASD andar · Shift correr · Espaço pular · Esc solta o mouse.
+**Controles:** clique na tela para controlar a câmera com o mouse · WASD andar ou dirigir · Shift correr · Espaço pular (a pé) ou freio de mão (no carro) · F entrar e sair do carro · R desvirar o carro · Esc solta o mouse.
 
 ## Comandos
 
@@ -35,7 +35,8 @@ game/            o jogo (Vite + TypeScript)
   src/core/      laço do jogo, eventos, entrada
   src/render/    renderizador, céu, luz
   src/physics/   Rapier
-  src/player/    personagem e câmera
+  src/player/    personagem, animações e câmera
+  src/vehicles/  carros: física, modelos e fichas técnicas
   src/world/     cenário, área do mapa, projeção geográfica
   src/ui/        HUD
 tools/mapgen/    gerador do mapa a partir do OpenStreetMap
@@ -47,9 +48,10 @@ docs/            decisões do projeto
 
 - [x] Fase 0: base do jogo, personagem andando, câmera em terceira pessoa, publicação automática
 - [ ] Fase 1: mapa da cidade gerado do OpenStreetMap
-- [ ] Fase 2: carros
+- [x] Personagem animado (andar, correr, parado)
+- [x] Fase 2: carros com física, entrar e sair, câmera de carro (falta dano)
 - [ ] Fase 3: tráfego e pedestres
 - [ ] Fase 4: armas, assaltos e polícia
 - [ ] Fase 5: HUD completo, salvar, áudio e versão 1.0
 
-Dados do mapa © colaboradores do OpenStreetMap, licença ODbL.
+Dados do mapa © colaboradores do OpenStreetMap, licença ODbL. Origem dos modelos 3D em [docs/creditos.md](docs/creditos.md).
