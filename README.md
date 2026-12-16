@@ -17,7 +17,7 @@ npm run dev
 
 Abra o endereço que aparecer (normalmente http://localhost:5173).
 
-**Controles:** clique na tela para controlar a câmera com o mouse · WASD andar ou dirigir · Shift correr · Espaço pular (a pé) ou freio de mão (no carro) · F entrar e sair do carro · R desvirar o carro · Esc solta o mouse.
+**Controles:** clique na tela para controlar a câmera com o mouse · WASD andar ou dirigir · Shift correr · Espaço pular (a pé) ou freio de mão (no carro) · F entrar e sair do carro (perto de um carro do trânsito, F rouba o carro) · R desvirar o carro · Esc solta o mouse.
 
 ## Comandos
 
@@ -57,7 +57,7 @@ docs/            decisões do projeto
 - [x] Fase 1: mapa da cidade com relevo real, ruas, calçadas, 3.600 prédios e árvores (falta streaming por blocos e marcos feitos à mão)
 - [x] Personagem animado (andar, correr, parado)
 - [x] Fase 2: carros com física, entrar e sair, câmera de carro (falta dano)
-- [ ] Fase 3: tráfego e pedestres
+- [x] Fase 3: tráfego e pedestres (carros seguem as ruas, pedestres nas calçadas, atropelar, bater e roubar carros)
 - [ ] Fase 4: armas, assaltos e polícia
 - [ ] Fase 5: HUD completo, salvar, áudio e versão 1.0
 

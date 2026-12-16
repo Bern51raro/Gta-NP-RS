@@ -8,6 +8,14 @@ export interface GameEvents {
   ponteiro_travado: { travado: boolean };
   entrou_no_veiculo: { veiculo: string };
   saiu_do_veiculo: { veiculo: string };
+  /** Um carro do trânsito buzinou (para o áudio, na fase 5). */
+  buzina: { x: number; y: number; z: number };
+  /** O carro do jogador bateu num carro do trânsito. */
+  batida: { x: number; y: number; z: number };
+  /** O jogador atropelou um pedestre (vai contar para a polícia). */
+  pedestre_atropelado: { x: number; y: number; z: number };
+  /** O jogador tirou o motorista e levou o carro. */
+  carro_roubado: { x: number; y: number; z: number; veiculo: string };
 }
 
 type Handler<T> = (payload: T) => void;

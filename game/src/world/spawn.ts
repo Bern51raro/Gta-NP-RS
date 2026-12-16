@@ -9,8 +9,7 @@ export interface RoadSpot {
 }
 
 /**
- * Pontos de rua perto de um lugar, já na faixa da direita, para estacionar
- * ou soltar carros. Ignora ruas de pedestre e de terra.
+ * Vagas junto ao meio-fio da direita perto de um lugar, para estacionar carros. Ignora ruas de pedestre e de terra.
  */
 export function roadSpotsNear(city: CityData, x: number, z: number, radius: number, count: number, minGap = 14): RoadSpot[] {
   const found: (RoadSpot & { d: number })[] = [];
@@ -23,9 +22,9 @@ export function roadSpotsNear(city: CityData, x: number, z: number, radius: numb
       if (d > radius) continue;
       const dx = p[k * 2 + 2] - px, dz = p[k * 2 + 3] - pz;
       const len = Math.hypot(dx, dz) || 1;
-      // faixa da direita: à direita de quem anda no sentido da rua (direita = -lado esquerdo)
-      const off = r.maoUnica ? 0 : r.largura / 4;
-      const sx = (dz / len) * off, sz = (-dx / len) * off;
+      // estacionado junto ao meio-fio da direita (direita de quem anda para (dx, dz) = (-dz, dx))
+      const off = r.largura / 2 - 1.1;
+      const sx = (-dz / len) * off, sz = (dx / len) * off;
       found.push({ x: px + sx, y: r.alturas[k], z: pz + sz, yaw: Math.atan2(dx, dz), d });
     }
   }

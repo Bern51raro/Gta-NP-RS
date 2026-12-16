@@ -17,6 +17,9 @@ import { Vehicle } from './vehicles/vehicle';
 import { ESPORTIVO, HATCH, SEDAN } from './vehicles/specs';
 import { NEUTRO, type DriveInput } from './vehicles/vehiclePhysics';
 import { Hud } from './ui/hud';
+import { RoadGraph, ruaDeCarro, ruaDePedestre } from './ai/roadGraph';
+import { TrafficSystem, type TrafficCar, type Obstacle } from './ai/traffic';
+import { PedestrianSystem, type Threat } from './ai/pedestrians';
 
 /** Distância máxima até a porta para poder entrar no carro (m). */
 const ENTER_DISTANCE = 3.0;
@@ -33,6 +36,8 @@ async function main() {
   const loading = document.getElementById('loading')!;
   let spawn = new THREE.Vector3(0, 0.1, 6);
   let cityKit: CityKit | null = null;
+  let traffic: TrafficSystem | null = null;
+  let peds: PedestrianSystem | null = null;
   let carSpots = [
     { x: -4, y: 0.4, z: -2, yaw: 0 },
     { x: 6, y: 0.4, z: -14, yaw: Math.PI / 2 },
@@ -57,9 +62,19 @@ async function main() {
     const spots = roadSpotsNear(city, praca.x, praca.z, 140, 7);
     const first = spots.shift();
     spawn = first
-      ? new THREE.Vector3(first.x + Math.cos(first.yaw) * 5, first.y + 0.5, first.z - Math.sin(first.yaw) * 5)
+      ? // na calçada, à direita da vaga
+        new THREE.Vector3(first.x - Math.cos(first.yaw) * 3.4, first.y + 0.6, first.z + Math.sin(first.yaw) * 3.4)
       : new THREE.Vector3(praca.x, built.grid.sample(praca.x, praca.z) + 1, praca.z);
     carSpots = spots.map((s) => ({ x: s.x, y: s.y + 0.6, z: s.z, yaw: s.yaw }));
+    // ?semtransito desliga carros e pedestres da IA
+    if (!new URLSearchParams(location.search).has('semtransito')) {
+      const ruas = RoadGraph.fromCity(city, { incluir: ruaDeCarro, maoUnica: true });
+      const calcadas = RoadGraph.fromCity(city, { incluir: ruaDePedestre, maoUnica: false });
+      await Promise.all([TrafficSystem.preload(), PedestrianSystem.preload()]);
+      traffic = new TrafficSystem(physics, gfx.scene, ruas);
+      peds = new PedestrianSystem(gfx.scene, calcadas, (x, z) => built.grid.sample(x, z));
+      console.info(`Trânsito: ${ruas.edges.length} trechos de rua, ${calcadas.edges.length} de calçada`);
+    }
     console.info(`Cidade: ${built.stats.ruas} ruas, ${built.stats.predios} prédios (${kit?.predios ?? 0} com modelo do kit), ${built.stats.arvores} árvores`);
   }
 
@@ -89,6 +104,79 @@ async function main() {
     return best;
   };
 
+  /** Carro do trânsito ao alcance, se estiver mais perto que qualquer carro parado. */
+  const nearestTraffic = (): TrafficCar | null => {
+    const t = traffic?.nearestDoor(player.position, ENTER_DISTANCE) ?? null;
+    if (!t) return null;
+    const parked = nearestCar();
+    if (parked && parked.doorPosition().distanceTo(player.position) < t.doorPosition().distanceTo(player.position)) return null;
+    return t;
+  };
+
+  const enterCar = (car: Vehicle) => {
+    driving = car;
+    player.hide();
+    events.emit('entrou_no_veiculo', { veiculo: car.spec.id });
+    cam.setProfile(IN_CAR);
+  };
+
+  // Roubar um carro do trânsito: o motorista desce correndo e o carro vira um carro com física
+  let roubando = false;
+  const jackCar = (t: TrafficCar) => {
+    if (!traffic || roubando) return;
+    roubando = true;
+    const pos = t.model.object.position.clone();
+    const yaw = t.yaw;
+    const door = t.doorPosition();
+    if (t.motoristaDentro) peds?.spawnFleeing(door.x, door.z, player.position.x, player.position.z);
+    traffic.remove(t);
+    events.emit('carro_roubado', { x: pos.x, y: pos.y, z: pos.z, veiculo: t.spec.id });
+    peds?.panic(pos.x, pos.z, 20);
+    player.hide();
+    Vehicle.create(physics, t.spec, { x: pos.x, y: pos.y + 0.35, z: pos.z }, yaw, t.color)
+      .then((car) => {
+        gfx.scene.add(car.object);
+        cars.push(car);
+        enterCar(car);
+      })
+      .catch((err) => {
+        console.error(err);
+        player.showAt(door, yaw);
+      })
+      .finally(() => (roubando = false));
+  };
+
+  if (traffic && peds) {
+    const p = peds;
+    traffic.onMotoristaSaiu = (x, z, from) => p.spawnFleeing(x, z, from.x, from.z);
+    events.on('batida', ({ x, z }) => p.panic(x, z, 30));
+  }
+
+  const obstacles: Obstacle[] = [];
+  const threats: Threat[] = [];
+  const _fwd = new THREE.Vector3();
+  const gatherAI = () => {
+    obstacles.length = 0;
+    threats.length = 0;
+    if (player.active) obstacles.push({ x: player.position.x, z: player.position.z, raio: 0.5, jogador: true });
+    for (const car of cars) {
+      const drv = car === driving;
+      obstacles.push({ x: car.position.x, z: car.position.z, raio: car.spec.caixa[0], meioComprimento: car.spec.caixa[2], jogador: drv });
+      const v = car.physics.forwardSpeed;
+      if (Math.abs(v) > 1) {
+        _fwd.set(0, 0, 1).applyQuaternion(car.object.quaternion);
+        _fwd.y = 0;
+        _fwd.normalize();
+        threats.push({ x: car.position.x, z: car.position.z, dx: _fwd.x, dz: _fwd.z, speed: v, meiaLargura: car.spec.caixa[0], meioComprimento: car.spec.caixa[2], jogador: drv });
+      }
+    }
+    if (peds) for (const p of peds.peds) obstacles.push({ x: p.pos.x, z: p.pos.z, raio: 0.4 });
+    if (traffic)
+      for (const t of traffic.cars)
+        if (t.estado === 'batido' && t.speed > 2)
+          threats.push({ x: t.x.x, z: t.x.z, dx: t.dir.x, dz: t.dir.z, speed: t.speed, meiaLargura: t.spec.caixa[0], meioComprimento: t.spec.caixa[2], jogador: false });
+  };
+
   const readDrive = (): DriveInput => ({
     acelerador: input.isDown('frente') ? 1 : 0,
     freio: input.isDown('tras') ? 1 : 0,
@@ -105,6 +193,12 @@ async function main() {
     gfx,
     input,
     cars,
+    get traffic() {
+      return traffic;
+    },
+    get peds() {
+      return peds;
+    },
     get driving() {
       return driving;
     },
@@ -125,25 +219,28 @@ async function main() {
           driving = null;
           cam.setProfile(ON_FOOT);
         } else {
-          const car = nearestCar();
-          if (car) {
-            driving = car;
-            player.hide();
-            events.emit('entrou_no_veiculo', { veiculo: car.spec.id });
-            cam.setProfile(IN_CAR);
-          }
+          const jack = nearestTraffic();
+          const car = jack ? null : nearestCar();
+          if (jack) jackCar(jack);
+          else if (car) enterCar(car);
         }
       }
 
       if (driving && input.wasPressed('resetar')) driving.physics.reset();
       if (player.active) player.fixedUpdate(dt, input, cam.yaw);
       for (const car of cars) car.fixedUpdate(dt, car === driving ? readDrive() : { ...NEUTRO, freioDeMao: true });
+      const focus = driving ? driving.position : player.position;
+      if (traffic || peds) gatherAI();
+      traffic?.fixedUpdate(dt, focus, obstacles, driving ? driving.physics.collider : null, driving ? driving.position : null);
+      peds?.fixedUpdate(dt, focus, threats);
       physics.step(dt);
       for (const car of cars) car.afterPhysics();
       input.endStep();
     },
     render(alpha, frameTime) {
       for (const car of cars) car.syncVisual(alpha);
+      traffic?.syncVisual(alpha, frameTime);
+      peds?.syncVisual(frameTime, gfx.camera.position);
       if (driving) {
         cam.update(driving.position, frameTime, driving.physics.collider, driving.yaw);
         gfx.followWithSun(driving.position);
@@ -157,7 +254,13 @@ async function main() {
       hud.update(frameTime, gfx.renderer, {
         position: driving ? driving.position : player.position,
         speedKmh: driving ? Math.abs(driving.speedKmh) : player.speed * 3.6,
-        prompt: driving ? 'F sair · Espaço freio de mão · R desvirar' : nearestCar() ? 'F entrar no carro' : '',
+        prompt: driving
+          ? 'F sair · Espaço freio de mão · R desvirar'
+          : nearestTraffic()
+            ? 'F roubar o carro'
+            : nearestCar()
+              ? 'F entrar no carro'
+              : '',
       });
     },
   });
