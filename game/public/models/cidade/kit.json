@@ -1,0 +1,136 @@
+{
+  "convencoes": "metros; origem no centro da base no chão; frente para +Z (glTF); largura em X",
+  "modelos": [
+    {
+      "id": "casa_terrea",
+      "arquivo": "casa_terrea.glb",
+      "tipos": [
+        "house",
+        "residential",
+        "yes"
+      ],
+      "largura": 10.0,
+      "profundidade": 8.0,
+      "altura": 5.53,
+      "andares": 1,
+      "descricao": "Casa térrea com telhado de duas águas, venezianas e chaminé",
+      "triangulos": 1636
+    },
+    {
+      "id": "casa_sobrado",
+      "arquivo": "casa_sobrado.glb",
+      "tipos": [
+        "house",
+        "residential",
+        "detached",
+        "yes"
+      ],
+      "largura": 9.0,
+      "profundidade": 9.0,
+      "altura": 9.21,
+      "andares": 2,
+      "descricao": "Sobrado com sacada, faixa entre andares e telhado de duas águas",
+      "triangulos": 2704
+    },
+    {
+      "id": "predio_apartamentos",
+      "arquivo": "predio_apartamentos.glb",
+      "tipos": [
+        "apartments",
+        "residential",
+        "yes"
+      ],
+      "largura": 14.0,
+      "profundidade": 12.0,
+      "altura": 15.1,
+      "andares": 4,
+      "descricao": "Prédio residencial de 4 andares com sacadas e cobertura plana",
+      "triangulos": 6516
+    },
+    {
+      "id": "predio_loja",
+      "arquivo": "predio_loja.glb",
+      "tipos": [
+        "commercial",
+        "retail",
+        "yes"
+      ],
+      "largura": 12.0,
+      "profundidade": 14.0,
+      "altura": 6.1,
+      "andares": 1,
+      "descricao": "Loja térrea com vitrine, toldo e letreiro (material Letreiro)",
+      "triangulos": 904
+    },
+    {
+      "id": "predio_comercial",
+      "arquivo": "predio_comercial.glb",
+      "tipos": [
+        "commercial",
+        "retail",
+        "apartments",
+        "yes"
+      ],
+      "largura": 10.0,
+      "profundidade": 12.0,
+      "altura": 10.8,
+      "andares": 3,
+      "descricao": "Comércio no térreo com dois andares de moradia",
+      "triangulos": 5116
+    },
+    {
+      "id": "predio_galpao",
+      "arquivo": "predio_galpao.glb",
+      "tipos": [
+        "industrial",
+        "warehouse",
+        "commercial"
+      ],
+      "largura": 18.0,
+      "profundidade": 28.0,
+      "altura": 8.91,
+      "andares": 1,
+      "descricao": "Galpão com telha metálica, portão de enrolar e janelas altas",
+      "triangulos": 2692
+    },
+    {
+      "id": "arvore_araucaria",
+      "arquivo": "arvore_araucaria.glb",
+      "tipos": [
+        "arvore"
+      ],
+      "largura": 9.0,
+      "profundidade": 9.0,
+      "altura": 17.0,
+      "andares": 0,
+      "descricao": "Araucária (pinheiro-do-paraná), típica da serra gaúcha",
+      "triangulos": 2284
+    },
+    {
+      "id": "arvore_comum",
+      "arquivo": "arvore_comum.glb",
+      "tipos": [
+        "arvore"
+      ],
+      "largura": 6.5,
+      "profundidade": 6.5,
+      "altura": 8.0,
+      "andares": 0,
+      "descricao": "Árvore de copa redonda para praças e ruas",
+      "triangulos": 204
+    },
+    {
+      "id": "arvore_pinheiro",
+      "arquivo": "arvore_pinheiro.glb",
+      "tipos": [
+        "arvore"
+      ],
+      "largura": 5.2,
+      "profundidade": 5.2,
+      "altura": 9.8,
+      "andares": 0,
+      "descricao": "Pinheiro cônico",
+      "triangulos": 184
+    }
+  ]
+}

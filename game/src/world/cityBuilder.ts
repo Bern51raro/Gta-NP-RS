@@ -4,6 +4,7 @@ import type { Area, CityData, Predio, Rua } from './cityData';
 import { HeightGrid } from './heightGrid';
 import { createTerrainCollider } from './terrainCollider';
 import * as tex from './textures';
+import type { ArvoreId, CityKit } from './buildingKit';
 
 /** Tamanho dos blocos de malha: cada bloco é desenhado só se estiver na tela. */
 const CHUNK = 384;
@@ -53,8 +54,12 @@ class Chunks {
     if (!b) this.map.set(key, (b = new Bucket()));
     return b;
   }
-  *entries(): Generator<[string, Bucket]> {
-    for (const [key, b] of this.map) yield [key.split('|')[0], b];
+  /** [tipo de malha, bloco X, bloco Z, triângulos] */
+  *entries(): Generator<[string, number, number, Bucket]> {
+    for (const [key, b] of this.map) {
+      const [kind, i, j] = key.split('|');
+      yield [kind, Number(i), Number(j), b];
+    }
   }
 }
 
@@ -104,8 +109,11 @@ const AREA_COLOR: Partial<Record<Area['tipo'], number>> = {
 const WALL_COLORS = [0xf2efe6, 0xeee3c8, 0xe8d9b5, 0xf0e1d0, 0xd9e2e6, 0xe6d3c3, 0xcfd8c4, 0xf5f0e8, 0xe3c9a8, 0xd8c3a5];
 const ROOF_COLORS = [0x9c4a32, 0xa65a3a, 0x8a3f2b, 0x6b6b6b, 0x7d4436];
 
-/** Monta toda a cidade: terreno, ruas, áreas, prédios, árvores e colisões. */
-export function buildCity(city: CityData, heights: Float32Array, physics: Physics, renderer: THREE.WebGLRenderer): BuiltCity {
+/**
+ * Monta toda a cidade: terreno, ruas, áreas, prédios, árvores e colisões.
+ * Com o kit de modelos (buildingKit), prédios retangulares e árvores usam os modelos do Blender.
+ */
+export function buildCity(city: CityData, heights: Float32Array, physics: Physics, renderer: THREE.WebGLRenderer, kit: CityKit | null = null): BuiltCity {
   const group = new THREE.Group();
   group.name = 'cidade';
   const grid = new HeightGrid(city.terreno, heights);
@@ -198,7 +206,8 @@ export function buildCity(city: CityData, heights: Float32Array, physics: Physic
   }
 
   // ------------------------------------------------------------ prédios
-  for (const p of city.predios) buildBuilding(p, grid, chunks, physics);
+  kit?.setCity(city);
+  for (const p of city.predios) buildBuilding(p, grid, chunks, physics, kit);
 
   // ------------------------------------------------------------ materiais e malhas
   const materials: Record<string, THREE.Material> = {
@@ -212,18 +221,23 @@ export function buildCity(city: CityData, heights: Float32Array, physics: Physic
     laje: new THREE.MeshStandardMaterial({ color: 0x8a8782, roughness: 0.95 }),
     agua: new THREE.MeshStandardMaterial({ color: 0x3d6a86, roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.85 }),
   };
-  for (const [kind, b] of chunks.entries()) {
+  for (const [bucketKind, ci, cj, b] of chunks.entries()) {
     const geo = b.geometry();
     if (!geo) continue;
+    // "_longe": caixa simples de um prédio que tem modelo do kit; só aparece de longe
+    const far = bucketKind.endsWith(FAR);
+    const kind = far ? bucketKind.slice(0, -FAR.length) : bucketKind;
     const mesh = new THREE.Mesh(geo, materials[kind]);
-    mesh.name = kind;
+    mesh.name = bucketKind;
     mesh.receiveShadow = true;
     mesh.castShadow = kind === 'parede' || kind === 'telhado' || kind === 'laje';
     group.add(mesh);
+    if (far) kit?.registerFar(ci, cj, mesh);
   }
 
   // ------------------------------------------------------------ árvores
-  const arvores = plantTrees(city, grid, group, physics);
+  const arvores = plantTrees(city, grid, group, physics, kit);
+  if (kit) group.add(kit.build());
 
   return { group, grid, stats: { ruas: city.ruas.length, predios: city.predios.length, arvores } };
 }
@@ -309,7 +323,9 @@ function buildRoad(r: Rua, chunks: Chunks, addCollider: (a: THREE.Vector3, b: TH
 }
 
 // ---------------------------------------------------------------- prédio
-function buildBuilding(p: Predio, grid: HeightGrid, chunks: Chunks, physics: Physics) {
+const FAR = '_longe';
+
+function buildBuilding(p: Predio, grid: HeightGrid, chunks: Chunks, physics: Physics, kit: CityKit | null) {
   const c = p.contorno;
   const n = c.length / 2;
   if (n < 3) return;
@@ -326,6 +342,8 @@ function buildBuilding(p: Predio, grid: HeightGrid, chunks: Chunks, physics: Phy
   const base = Math.min(p.base, gMin - 0.4);
   const top = gMax + p.altura;
   const cx = c[0], cz = c[1];
+  // Com modelo do kit, a caixa abaixo vira a versão "de longe" do prédio
+  const sfx = kit?.placeBuilding(p, base, gMax, wall, roofCol, h >>> 4) ? FAR : '';
 
   // Sentido do contorno (área com sinal) decide para que lado a parede olha
   let area2 = 0;
@@ -336,7 +354,7 @@ function buildBuilding(p: Predio, grid: HeightGrid, chunks: Chunks, physics: Phy
   const ccw = area2 > 0;
 
   // Paredes
-  const wb = chunks.get('parede', cx, cz);
+  const wb = chunks.get('parede' + sfx, cx, cz);
   let u = 0;
   for (let k = 0; k < n; k++) {
     const k2 = (k + 1) % n;
@@ -369,7 +387,7 @@ function buildBuilding(p: Predio, grid: HeightGrid, chunks: Chunks, physics: Phy
     const ridgeH = Math.min(4, span * 0.35);
     const m1 = a.clone().add(d).multiplyScalar(0.5).setY(top + ridgeH);
     const m2 = b.clone().add(cc).multiplyScalar(0.5).setY(top + ridgeH);
-    const rb = chunks.get('telhado', cx, cz);
+    const rb = chunks.get('telhado' + sfx, cx, cz);
     const face = (q0: THREE.Vector3, q1: THREE.Vector3, q2: THREE.Vector3, q3: THREE.Vector3) => {
       const nrm = new THREE.Vector3().subVectors(q1, q0).cross(new THREE.Vector3().subVectors(q3, q0)).normalize();
       if (nrm.y < 0) nrm.negate();
@@ -395,7 +413,7 @@ function buildBuilding(p: Predio, grid: HeightGrid, chunks: Chunks, physics: Phy
     const pts: THREE.Vector2[] = [];
     for (let k = 0; k < n; k++) pts.push(new THREE.Vector2(c[k * 2], c[k * 2 + 1]));
     const tris = THREE.ShapeUtils.triangulateShape(pts, []);
-    const lb = chunks.get('laje', cx, cz);
+    const lb = chunks.get('laje' + sfx, cx, cz);
     const o = lb.pos.length / 3;
     for (const q of pts) lb.vertex(q.x, top, q.y, 0, 1, 0, 0, 0);
     for (const t of tris) lb.idx.push(o + t[0], o + t[1], o + t[2], o + t[0], o + t[2], o + t[1]);
@@ -411,7 +429,7 @@ function buildBuilding(p: Predio, grid: HeightGrid, chunks: Chunks, physics: Phy
 }
 
 // ---------------------------------------------------------------- árvores
-function plantTrees(city: CityData, grid: HeightGrid, group: THREE.Group, physics: Physics): number {
+function plantTrees(city: CityData, grid: HeightGrid, group: THREE.Group, physics: Physics, kit: CityKit | null): number {
   const spots: THREE.Vector3[] = [];
   let seed = 12345;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
@@ -427,6 +445,23 @@ function plantTrees(city: CityData, grid: HeightGrid, group: THREE.Group, physic
     }
   }
   if (!spots.length) return 0;
+
+  if (kit) {
+    // Modelos do kit: araucárias e pinheiros na serra, árvores de copa redonda no resto
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const up = new THREE.Vector3(0, 1, 0);
+    for (const p of spots) {
+      const sc = 0.8 + rnd() * 0.5;
+      q.setFromAxisAngle(up, rnd() * Math.PI * 2);
+      m.compose(p.clone().setY(p.y - 0.1), q, new THREE.Vector3(sc, sc, sc));
+      const r = rnd();
+      const id: ArvoreId = r < 0.22 ? 'arvore_araucaria' : r < 0.4 ? 'arvore_pinheiro' : 'arvore_comum';
+      kit.addTree(id, m.clone(), new THREE.Color().setHSL(0, 0, 0.85 + rnd() * 0.3));
+      physics.world.createCollider(physics.rapier.ColliderDesc.cylinder(1.5, 0.25 * sc).setTranslation(p.x, p.y + 1.5, p.z));
+    }
+    return spots.length;
+  }
 
   const trunkGeo = new THREE.CylinderGeometry(0.16, 0.24, 3, 6).translate(0, 1.5, 0);
   const crownGeo = new THREE.IcosahedronGeometry(2.2, 1).translate(0, 4.4, 0);

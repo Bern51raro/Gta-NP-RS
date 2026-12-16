@@ -7,6 +7,7 @@ import { Renderer } from './render/renderer';
 import { buildTestLevel } from './world/testLevel';
 import { loadCityData } from './world/cityData';
 import { buildCity } from './world/cityBuilder';
+import { CityKit } from './world/buildingKit';
 import { roadSpotsNear } from './world/spawn';
 import { Player } from './player/player';
 import { CharacterModel } from './player/characterModel';
@@ -30,6 +31,7 @@ async function main() {
   const testMode = new URLSearchParams(location.search).has('teste');
   const loading = document.getElementById('loading')!;
   let spawn = new THREE.Vector3(0, 0.1, 6);
+  let cityKit: CityKit | null = null;
   let carSpots = [
     { x: -4, y: 0.4, z: -2, yaw: 0 },
     { x: 6, y: 0.4, z: -14, yaw: Math.PI / 2 },
@@ -39,8 +41,13 @@ async function main() {
     buildTestLevel(gfx.scene, physics);
   } else {
     loading.textContent = 'Carregando Nova Petrópolis…';
-    const { city, heights } = await loadCityData();
-    const built = buildCity(city, heights, physics, gfx.renderer);
+    const [{ city, heights }, kit] = await Promise.all([
+      loadCityData(),
+      // ?semkit desliga os modelos do kit (para comparar desempenho)
+      new URLSearchParams(location.search).has('semkit') ? null : CityKit.load(),
+    ]);
+    cityKit = kit;
+    const built = buildCity(city, heights, physics, gfx.renderer, kit);
     gfx.scene.add(built.group);
     // Começa na Praça das Flores, com carros nas ruas em volta
     const praca = city.marcos.find((m) => m.nome === 'Praça das Flores') ?? { x: 0, z: 0, y: 0 };
@@ -50,7 +57,7 @@ async function main() {
       ? new THREE.Vector3(first.x + Math.cos(first.yaw) * 5, first.y + 0.5, first.z - Math.sin(first.yaw) * 5)
       : new THREE.Vector3(praca.x, built.grid.sample(praca.x, praca.z) + 1, praca.z);
     carSpots = spots.map((s) => ({ x: s.x, y: s.y + 0.6, z: s.z, yaw: s.yaw }));
-    console.info(`Cidade: ${built.stats.ruas} ruas, ${built.stats.predios} prédios, ${built.stats.arvores} árvores`);
+    console.info(`Cidade: ${built.stats.ruas} ruas, ${built.stats.predios} prédios (${kit?.predios ?? 0} com modelo do kit), ${built.stats.arvores} árvores`);
   }
 
   const carColors = [0xb3121b, 0x1d3f8f, 0xe8e8e8, 0x2b2b2b];
@@ -139,6 +146,7 @@ async function main() {
         cam.update(player.position, frameTime, player.collider);
         gfx.followWithSun(player.position);
       }
+      cityKit?.update(gfx.camera.position);
       gfx.render();
       hud.update(frameTime, gfx.renderer, {
         position: driving ? driving.position : player.position,
