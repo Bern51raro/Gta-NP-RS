@@ -97,7 +97,7 @@ const AREA_COLOR: Partial<Record<Area['tipo'], number>> = {
   parque: 0x5f9e4a,
   praca: 0x6aa853,
   grama: 0x7fb35c,
-  mata: 0x3e6b34,
+  mata: 0x557f42,
   cemiterio: 0x8d9a80,
   quadra: 0xb08a5a,
   industrial: 0x9a968c,
@@ -109,11 +109,25 @@ const AREA_COLOR: Partial<Record<Area['tipo'], number>> = {
 const WALL_COLORS = [0xf2efe6, 0xeee3c8, 0xe8d9b5, 0xf0e1d0, 0xd9e2e6, 0xe6d3c3, 0xcfd8c4, 0xf5f0e8, 0xe3c9a8, 0xd8c3a5];
 const ROOF_COLORS = [0x9c4a32, 0xa65a3a, 0x8a3f2b, 0x6b6b6b, 0x7d4436];
 
+export interface CityExclusions {
+  /** Prédios que não devem ser montados (um marco entra no lugar). */
+  predios: Set<string>;
+  /** Círculos sem árvores (ex.: Labirinto Verde). */
+  circulos: { x: number; z: number; r: number }[];
+}
+
 /**
  * Monta toda a cidade: terreno, ruas, áreas, prédios, árvores e colisões.
  * Com o kit de modelos (buildingKit), prédios retangulares e árvores usam os modelos do Blender.
  */
-export function buildCity(city: CityData, heights: Float32Array, physics: Physics, renderer: THREE.WebGLRenderer, kit: CityKit | null = null): BuiltCity {
+export function buildCity(
+  city: CityData,
+  heights: Float32Array,
+  physics: Physics,
+  renderer: THREE.WebGLRenderer,
+  excluir: CityExclusions = { predios: new Set(), circulos: [] },
+  kit: CityKit | null = null,
+): BuiltCity {
   const group = new THREE.Group();
   group.name = 'cidade';
   const grid = new HeightGrid(city.terreno, heights);
@@ -198,6 +212,7 @@ export function buildCity(city: CityData, heights: Float32Array, physics: Physic
       pts.push(new THREE.Vector2(c[k], c[k + 1]));
       y = Math.min(y, grid.sample(c[k], c[k + 1]));
     }
+    if (a.nivel !== undefined) y = a.nivel - 0.15;
     const tris = THREE.ShapeUtils.triangulateShape(pts, []);
     const b = chunks.get('agua', pts[0].x, pts[0].y);
     const o = b.pos.length / 3;
@@ -207,7 +222,7 @@ export function buildCity(city: CityData, heights: Float32Array, physics: Physic
 
   // ------------------------------------------------------------ prédios
   kit?.setCity(city);
-  for (const p of city.predios) buildBuilding(p, grid, chunks, physics, kit);
+  for (const p of city.predios) if (!excluir.predios.has(p.id)) buildBuilding(p, grid, chunks, physics, kit);
 
   // ------------------------------------------------------------ materiais e malhas
   const materials: Record<string, THREE.Material> = {
@@ -236,7 +251,7 @@ export function buildCity(city: CityData, heights: Float32Array, physics: Physic
   }
 
   // ------------------------------------------------------------ árvores
-  const arvores = plantTrees(city, grid, group, physics, kit);
+  const arvores = plantTrees(city, grid, group, physics, excluir.circulos, kit);
   if (kit) group.add(kit.build());
 
   return { group, grid, stats: { ruas: city.ruas.length, predios: city.predios.length, arvores } };
@@ -429,11 +444,19 @@ function buildBuilding(p: Predio, grid: HeightGrid, chunks: Chunks, physics: Phy
 }
 
 // ---------------------------------------------------------------- árvores
-function plantTrees(city: CityData, grid: HeightGrid, group: THREE.Group, physics: Physics, kit: CityKit | null): number {
+function plantTrees(
+  city: CityData,
+  grid: HeightGrid,
+  group: THREE.Group,
+  physics: Physics,
+  semArvore: CityExclusions['circulos'] = [],
+  kit: CityKit | null = null,
+): number {
   const spots: THREE.Vector3[] = [];
   let seed = 12345;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   const density: Partial<Record<Area['tipo'], number>> = { mata: 1 / 70, parque: 1 / 260, praca: 1 / 200, cemiterio: 1 / 400 };
+  const lagos = city.areas.filter((a) => a.tipo === 'agua');
   for (const a of city.areas) {
     const d = density[a.tipo];
     if (!d) continue;
@@ -441,6 +464,8 @@ function plantTrees(city: CityData, grid: HeightGrid, group: THREE.Group, physic
     const tries = Math.min(4000, Math.round((b.x1 - b.x0) * (b.z1 - b.z0) * d));
     for (let t = 0; t < tries; t++) {
       const x = b.x0 + rnd() * (b.x1 - b.x0), z = b.z0 + rnd() * (b.z1 - b.z0);
+      if (semArvore.some((c) => Math.hypot(c.x - x, c.z - z) < c.r)) continue;
+      if (lagos.some((l) => pointInPoly(x, z, l.contorno))) continue;
       if (pointInPoly(x, z, a.contorno)) spots.push(new THREE.Vector3(x, grid.sample(x, z), z));
     }
   }

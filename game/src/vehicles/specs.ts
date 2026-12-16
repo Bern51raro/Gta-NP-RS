@@ -67,4 +67,45 @@ export const ESPORTIVO: VehicleSpec = {
   velocidadeMaxima: 62, // ~220 km/h
 };
 
-export const VEHICLE_SPECS = [ESPORTIVO];
+/** Hatch popular (modelo feito no Blender, tools/blender/np_cars.py). */
+export const HATCH: VehicleSpec = {
+  id: 'hatch',
+  nome: 'Hatch',
+  modelo: 'models/vehicles/hatch.glb',
+  modeloOlhaParaMenosZ: false,
+  rodas: { fl: 'wheel_fl', fr: 'wheel_fr', rl: 'wheel_rl', rr: 'wheel_rr' },
+  materialLataria: 'Body_Color',
+  massa: 1000,
+  caixa: [0.82, 0.36, 1.95],
+  alturaCaixa: 0.72,
+  centroDeMassaY: 0.48,
+  raioRoda: 0.3,
+  suspensaoRepouso: 0.3,
+  suspensaoCurso: 0.22,
+  rigidezSuspensao: 26,
+  amortecimentoCompressao: 4.0,
+  amortecimentoRetorno: 2.4,
+  aderencia: 1.8,
+  aderenciaLateral: 1.0,
+  forcaMotor: 2600,
+  tracao: 'dianteira',
+  forcaFreio: 45,
+  forcaFreioDeMao: 100,
+  estercoMaximo: 0.6,
+  velocidadeMaxima: 46, // ~165 km/h
+};
+
+/** Sedã médio, tração traseira (modelo feito no Blender). */
+export const SEDAN: VehicleSpec = {
+  ...HATCH,
+  id: 'sedan',
+  nome: 'Sedã',
+  modelo: 'models/vehicles/sedan.glb',
+  massa: 1180,
+  caixa: [0.85, 0.36, 2.22],
+  forcaMotor: 3100,
+  tracao: 'traseira',
+  velocidadeMaxima: 50, // ~180 km/h
+};
+
+export const VEHICLE_SPECS = [HATCH, SEDAN, ESPORTIVO];

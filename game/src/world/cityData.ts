@@ -22,6 +22,8 @@ export interface Area {
   tipo: 'parque' | 'praca' | 'quadra' | 'grama' | 'cemiterio' | 'agua' | 'mata' | 'industrial' | 'estacionamento';
   nome?: string;
   contorno: number[];
+  /** Só lagos: altura da água (o gerador escava a bacia abaixo dela). */
+  nivel?: number;
 }
 
 export interface Predio {
