@@ -69,6 +69,8 @@ export interface DecoracaoStats {
   bancos: number;
   canteiros: number;
   lixeiras: number;
+  hidrantes: number;
+  abrigos: number;
   portico: boolean;
 }
 
@@ -88,6 +90,9 @@ export async function placeDecorations(city: CityData, grid: HeightGrid, physics
   // ---------- postes e lixeiras nas calçadas do centro ----------
   const postes: Copia[] = [];
   const lixeiras: Copia[] = [];
+  const hidrantes: Copia[] = [];
+  const abrigos: Copia[] = [];
+  const PRINCIPAIS = ['primary', 'secondary', 'tertiary'];
   const carros = city.ruas.filter((r) => !r.pedestre && !r.terra && r.calcada > 0 && r.largura >= 5);
   const RAIO = 650;
   const PASSO = 30;
@@ -114,6 +119,19 @@ export async function placeDecorations(city: CityData, grid: HeightGrid, physics
         const y = grid.sample(x, z) + 0.12;
         postes.push({ x, y, z, yaw: Math.atan2(dx, dz) });
         if (postes.length % 4 === 0) lixeiras.push({ x: x + dx * 1.5, y, z: z + dz * 1.5, yaw: Math.atan2(dx, dz) });
+        // hidrante de vez em quando, um pouco antes do poste
+        if (postes.length % 5 === 2) {
+          const hx = x - dx * 4, hz = z - dz * 4;
+          if (distRua(carros, hx, hz, r) > 1.2) hidrantes.push({ x: hx, y: grid.sample(hx, hz) + 0.12, z: hz, yaw: Math.atan2(dx, dz) });
+        }
+        // ponto de ônibus nas ruas principais (de costas para os prédios, de frente para a rua)
+        if (PRINCIPAIS.includes(r.tipo) && postes.length % 9 === 4 && r.calcada >= 1.8) {
+          const off2 = r.largura / 2 + r.calcada + 0.3;
+          const ax2 = x0 - dz * off2 * lado + dx * 6, az2 = z0 + dx * off2 * lado + dz * 6;
+          const longe = abrigos.every((a) => Math.hypot(a.x - ax2, a.z - az2) > 180);
+          if (longe && distRua(carros, ax2, az2, r) > 4)
+            abrigos.push({ x: ax2, y: grid.sample(ax2, az2) + 0.05, z: az2, yaw: Math.atan2(dz * lado, -dx * lado) });
+        }
       }
       falta = s - len;
     }
@@ -148,13 +166,22 @@ export async function placeDecorations(city: CityData, grid: HeightGrid, physics
     }
   }
 
-  const [gPostes, gBancos, gCanteiros, gLixo] = await Promise.all([
+  const [gPostes, gBancos, gCanteiros, gLixo, gHidr, gAbrigo] = await Promise.all([
     instanciar('poste.glb', postes, true),
     instanciar('banco_praca.glb', bancos, true),
     instanciar('canteiro.glb', canteiros, true),
     instanciar('lixeira.glb', lixeiras, false),
+    instanciar('hidrante.glb', hidrantes, false),
+    instanciar('abrigo_onibus.glb', abrigos, true),
   ]);
-  group.add(gPostes, gBancos, gCanteiros, gLixo);
+  group.add(gPostes, gBancos, gCanteiros, gLixo, gHidr, gAbrigo);
+  for (const h of hidrantes) fixo(R.ColliderDesc.cylinder(0.4, 0.14), h.x, h.y + 0.4, h.z);
+  for (const a of abrigos) {
+    // fundo de vidro e teto (dá para sentar no banco por dentro)
+    const fx = Math.sin(a.yaw), fz = Math.cos(a.yaw);
+    fixo(R.ColliderDesc.cuboid(1.6, 1.2, 0.05), a.x - fx * 0.6, a.y + 1.2, a.z - fz * 0.6, a.yaw);
+    fixo(R.ColliderDesc.cuboid(1.75, 0.05, 0.85), a.x + fx * 0.1, a.y + 2.45, a.z + fz * 0.1, a.yaw);
+  }
   for (const p of postes) fixo(R.ColliderDesc.cylinder(2.2, 0.12), p.x, p.y + 2.2, p.z);
   for (const b of bancos) fixo(R.ColliderDesc.cuboid(0.85, 0.45, 0.25), b.x, b.y + 0.45, b.z, b.yaw);
   for (const c of canteiros) fixo(R.ColliderDesc.cuboid(2.1, 0.2, 0.9), c.x, c.y + 0.2, c.z, c.yaw);
@@ -207,5 +234,5 @@ export async function placeDecorations(city: CityData, grid: HeightGrid, physics
     }
     portico = true;
   }
-  return { postes: postes.length, bancos: bancos.length, canteiros: canteiros.length, lixeiras: lixeiras.length, portico };
+  return { postes: postes.length, bancos: bancos.length, canteiros: canteiros.length, lixeiras: lixeiras.length, hidrantes: hidrantes.length, abrigos: abrigos.length, portico };
 }

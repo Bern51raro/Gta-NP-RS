@@ -3,7 +3,7 @@ import type { CityData } from '../world/cityData';
 /** Metros por pixel da imagem base do mapa. */
 const ESCALA = 2;
 
-export type TipoIcone = 'banco' | 'loja' | 'hospital' | 'policia' | 'marco' | 'arma';
+export type TipoIcone = 'banco' | 'loja' | 'armas' | 'oficina' | 'esconderijo' | 'hospital' | 'policia' | 'marco' | 'arma';
 
 export interface Icone {
   x: number;
@@ -41,12 +41,15 @@ export interface MinimapState {
 const CORES: Record<TipoIcone, string> = {
   banco: '#2fbf5a',
   loja: '#f0b429',
+  armas: '#d8392f',
+  oficina: '#1f6fd1',
+  esconderijo: '#f2e6c4',
   hospital: '#ff4d4d',
   policia: '#3d7bff',
   marco: '#c58cff',
   arma: '#8d949c',
 };
-const LETRA: Record<TipoIcone, string> = { banco: '$', loja: 'L', hospital: '+', policia: 'P', marco: '★', arma: 'A' };
+const LETRA: Record<TipoIcone, string> = { banco: '$', loja: 'L', armas: '⌖', oficina: 'O', esconderijo: 'C', hospital: '+', policia: 'P', marco: '★', arma: 'A' };
 
 /**
  * Minimapa redondo no canto (gira com a câmera) e mapa grande com a tecla M.
@@ -96,7 +99,7 @@ export class Minimap {
     legenda.innerHTML =
       `<b>Nova Petrópolis</b>` +
       (Object.keys(CORES) as TipoIcone[])
-        .map((k) => `<span><i style="background:${CORES[k]}">${LETRA[k]}</i>${{ banco: 'Banco', loja: 'Loja / posto', hospital: 'Hospital', policia: 'Polícia', marco: 'Ponto turístico', arma: 'Arma, colete ou vida' }[k]}</span>`)
+        .map((k) => `<span><i style="background:${CORES[k]};color:${k === 'esconderijo' ? '#222' : '#fff'}">${LETRA[k]}</i>${{ banco: 'Banco', loja: 'Loja / posto', armas: 'Loja de armas', oficina: 'Oficina (conserto e pintura)', esconderijo: 'Esconderijo (salvar)', hospital: 'Hospital', policia: 'Polícia', marco: 'Ponto turístico', arma: 'Arma, colete ou vida' }[k]}</span>`)
         .join('') +
       `<span><i style="background:#ffd23a">◆</i>Destino (GPS)</span>` +
       `<small>Arraste para mover · roda do mouse: zoom<br>Clique para marcar o destino · botão direito tira<br>M ou Esc fecha o mapa</small>`;
@@ -231,7 +234,7 @@ export class Minimap {
     c.arc(x, y, s / 2, 0, Math.PI * 2);
     c.fill();
     c.stroke();
-    c.fillStyle = '#fff';
+    c.fillStyle = tipo === 'esconderijo' ? '#222' : '#fff';
     c.font = `bold ${Math.round(s * 0.68)}px system-ui, sans-serif`;
     c.textAlign = 'center';
     c.textBaseline = 'middle';

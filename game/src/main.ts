@@ -16,7 +16,10 @@ import { Player } from './player/player';
 import { CharacterModel } from './player/characterModel';
 import { IN_CAR, ON_FOOT, ThirdPersonCamera, type CameraProfile } from './player/thirdPersonCamera';
 import { Vehicle } from './vehicles/vehicle';
-import { CLASSICO, ESPORTIVO, HATCH, PICAPE, SEDAN, SUV, VAN } from './vehicles/specs';
+import { CLASSICO, ESPORTIVO, HATCH, PICAPE, SEDAN, SUV, VAN, VEHICLE_SPECS } from './vehicles/specs';
+import { Fumaca } from './effects/fumaca';
+import { Servicos } from './world/servicos';
+import { MenuArmaria } from './ui/armaria';
 import { NEUTRO, type DriveInput } from './vehicles/vehiclePhysics';
 import { Hud } from './ui/hud';
 import { RoadGraph, ruaDeCarro, ruaDePedestre } from './ai/roadGraph';
@@ -67,6 +70,9 @@ async function main() {
   let naCalcada = (x: number, z: number) => new THREE.Vector3(x, heightAt(x, z), z);
   const combat = new Combat(physics, gfx.scene);
   const wanted = new Wanted();
+  const fumaca = new Fumaca(gfx.scene);
+  const servicos = new Servicos(gfx.scene, fumaca);
+  const menuArmaria = new MenuArmaria();
   let carSpots = [
     { x: -4, y: 0.4, z: -2, yaw: 0 },
     { x: 6, y: 0.4, z: -14, yaw: Math.PI / 2 },
@@ -82,13 +88,27 @@ async function main() {
       new URLSearchParams(location.search).has('semkit') ? null : CityKit.load(),
     ]);
     cityKit = kit;
-    const marcos = planLandmarks(city);
+    const marcos = planLandmarks(city, heights);
     const built = buildCity(city, heights, physics, gfx.renderer, { predios: marcos.excluirPredios, circulos: marcos.excluirCirculos }, kit);
     gfx.scene.add(built.group);
     heightAt = (x, z) => built.grid.sample(x, z);
-    await placeLandmarks(marcos, built.grid, physics, built.group);
+    const colocados = await placeLandmarks(marcos, built.grid, physics, built.group);
+    // oficina e esconderijo: pontos marcados no modelo (empties do Blender)
+    const ponto = (obj: THREE.Object3D | undefined, nome: string, acimaDoChao = true) => {
+      const o = obj?.getObjectByName(nome);
+      if (!o) return null;
+      obj!.updateMatrixWorld(true);
+      const v = o.getWorldPosition(new THREE.Vector3());
+      if (acimaDoChao) v.y = Math.max(v.y + 0.25, built.grid.sample(v.x, v.z) + 0.05);
+      return v;
+    };
+    const zonaOficina = ponto(colocados.get('Oficina'), 'zona', false);
+    if (zonaOficina) servicos.setOficina(zonaOficina);
+    const portaCasa = ponto(colocados.get('Esconderijo'), 'porta');
+    const vagaCasa = ponto(colocados.get('Esconderijo'), 'garagem');
+    if (portaCasa && vagaCasa) servicos.setEsconderijo(portaCasa, vagaCasa);
     const deco = await placeDecorations(city, built.grid, physics, built.group);
-    console.info(`Decoração: ${deco.postes} postes, ${deco.bancos} bancos, ${deco.canteiros} canteiros, ${deco.lixeiras} lixeiras, pórtico ${deco.portico ? 'sim' : 'não'}`);
+    console.info(`Decoração: ${deco.postes} postes, ${deco.bancos} bancos, ${deco.canteiros} canteiros, ${deco.lixeiras} lixeiras, ${deco.hidrantes} hidrantes, ${deco.abrigos} pontos de ônibus, pórtico ${deco.portico ? 'sim' : 'não'}`);
     // Começa na Praça das Flores, com carros nas ruas em volta
     const praca = city.marcos.find((m) => m.nome === 'Praça das Flores') ?? { x: 0, z: 0, y: 0 };
     const spots = roadSpotsNear(city, praca.x, praca.z, 140, 7);
@@ -132,8 +152,9 @@ async function main() {
       atendenteFerido: (morreu, autor, porta) => {
         if (autor === 'jogador') wanted.commit(morreu ? 'matar_civil' : 'ferir_civil', porta);
       },
+      comprar: (l) => abrirArmaria(l.nome),
     });
-    await interiors.load(city, RoadGraph.fromCity(city, { incluir: ruaDeCarro, maoUnica: false }));
+    await interiors.load(city, RoadGraph.fromCity(city, { incluir: ruaDeCarro, maoUnica: false }), marcos.armarias);
     minimap = new Minimap(city);
     minimap.onDestino = () => {
       recalcular = 0;
@@ -143,6 +164,8 @@ async function main() {
       ...city.pois.filter((p) => p.tipo === 'hospital' || p.tipo === 'policia').map((p) => ({ x: p.x, z: p.z, tipo: p.tipo as 'hospital' | 'policia', nome: p.nome })),
       ...city.marcos.map((m) => ({ x: m.x, z: m.z, tipo: 'marco' as const, nome: m.nome })),
       ...(pickups?.lista ?? []).map((p) => ({ x: p.pos.x, z: p.pos.z, tipo: 'arma' as const, nome: '' })),
+      ...(servicos.oficina ? [{ x: servicos.oficina.pos.x, z: servicos.oficina.pos.z, tipo: 'oficina' as const, nome: 'Oficina' }] : []),
+      ...(servicos.casa ? [{ x: servicos.casa.pos.x, z: servicos.casa.pos.z, tipo: 'esconderijo' as const, nome: 'Esconderijo' }] : []),
     ];
     console.info(`Cidade: ${built.stats.ruas} ruas, ${built.stats.predios} prédios (${kit?.predios ?? 0} com modelo do kit), ${built.stats.arvores} árvores`);
   }
@@ -259,7 +282,7 @@ async function main() {
     if (travado) {
       jaTravou = true;
       setPausa(false);
-    } else if (jaTravou && !mapaAberto) setPausa(true);
+    } else if (jaTravou && !mapaAberto && !menuArmaria.aberto) setPausa(true);
   });
   document.getElementById('pausa-continuar')!.addEventListener('click', () => {
     setPausa(false);
@@ -421,7 +444,7 @@ async function main() {
 
   let mapaAberto = false;
   const abrirMapa = (abrir: boolean) => {
-    if (!minimap || abrir === mapaAberto || pausado) return;
+    if (!minimap || abrir === mapaAberto || pausado || menuArmaria.aberto) return;
     mapaAberto = abrir;
     if (abrir) {
       if (document.pointerLockElement) document.exitPointerLock();
@@ -431,6 +454,30 @@ async function main() {
     if (e.code === 'KeyM' && !e.repeat) abrirMapa(!mapaAberto);
     else if (e.code === 'Escape' && mapaAberto) abrirMapa(false);
   });
+
+  // ---------- loja de armas ----------
+  function abrirArmaria(nome: string) {
+    if (menuArmaria.aberto) return;
+    if (document.pointerLockElement) document.exitPointerLock();
+    menuArmaria.abrir(nome, () => ({ dinheiro: stats.dinheiro, possui: (id) => inventory.possui.has(id), colete: stats.colete }));
+  }
+  menuArmaria.onFechar = () => {
+    if (jaTravou) canvas.requestPointerLock?.();
+  };
+  menuArmaria.onComprar = (it, municao) => {
+    const preco = municao ? it.precoMunicao : it.preco;
+    if (stats.dinheiro < preco) return `Falta R$ ${(preco - stats.dinheiro).toLocaleString('pt-BR')}`;
+    stats.dinheiro -= preco;
+    sound.dinheiro();
+    if (it.id === 'colete') {
+      stats.colete = 100;
+      return 'Colete novo vestido';
+    }
+    const nova = !inventory.possui.has(it.id);
+    inventory.give(it.id, it.balas);
+    if (nova) inventory.select(it.id);
+    return nova ? `Comprou: ${ARMAS[it.id].nome}` : `+${it.balas} balas de ${ARMAS[it.id].nome}`;
+  };
 
   // ---------- GPS: caminho pelas ruas até o destino marcado no mapa ----------
   let rota: number[] | null = null;
@@ -561,6 +608,8 @@ async function main() {
       tempoDeJogo: tempo,
       quando: Date.now(),
     };
+    const guardado = servicos.carroNaGaragem(cars);
+    if (guardado && guardado !== driving) d.garagem = { id: guardado.spec.id, cor: guardado.cor };
     const ok = saveGame(d);
     if (ok) ultimoSave = performance.now();
     return ok;
@@ -588,6 +637,17 @@ async function main() {
     }
     player.showAt(new THREE.Vector3(d.pos.x, d.pos.y + 0.3, d.pos.z), d.pos.yaw);
     cam.yaw = d.pos.yaw + Math.PI;
+    // o carro guardado na garagem do esconderijo volta para a vaga
+    const spec = VEHICLE_SPECS.find((v) => v.id === d.garagem?.id);
+    const vaga = servicos.garagem?.pos;
+    if (spec && vaga && d.garagem) {
+      const casa = servicos.casa!.pos;
+      const yaw = Math.atan2(casa.x - vaga.x, casa.z - vaga.z);
+      void Vehicle.create(physics, spec, { x: vaga.x, y: vaga.y + 0.6, z: vaga.z }, yaw, d.garagem.cor).then((car) => {
+        gfx.scene.add(car.object);
+        cars.push(car);
+      });
+    }
     ultimoSave = performance.now();
     hud.show('Bem-vindo de volta', `R$ ${stats.dinheiro.toLocaleString('pt-BR')}`, '#fff', 2.5);
   };
@@ -615,6 +675,9 @@ async function main() {
     get pickups() {
       return pickups;
     },
+    servicos,
+    fumaca,
+    menuArmaria,
     get minimap() {
       return minimap;
     },
@@ -635,6 +698,7 @@ async function main() {
     },
   };
 
+  let motorAvisado = false;
   carregar();
 
   startLoop({
@@ -649,6 +713,10 @@ async function main() {
       if (recalcular <= 0) {
         recalcular = 1.2;
         calcRota();
+      }
+      if (menuArmaria.aberto) {
+        input.endStep();
+        return;
       }
       if (mapaAberto) {
         // mapa aberto: o jogo espera; WASD move o mapa
@@ -692,6 +760,34 @@ async function main() {
         usouF = interiors.atual !== lojaAntes || (interiors.dentro && input.isDown('entrar'));
       }
 
+      // oficina e esconderijo
+      if (vivo && !interiors?.dentro) {
+        const r = servicos.fixedUpdate(dt, {
+          aPe: player.active,
+          pos: player.position,
+          carro: driving,
+          interagir: !usouF && input.wasPressed('entrar'),
+          dinheiro: stats.dinheiro,
+          estrelas: wanted.estrelas,
+        });
+        if (r?.tipo === 'oficina') {
+          stats.dinheiro -= r.preco;
+          if (r.estrelas > 0) {
+            semAviso = true;
+            wanted.clear();
+            semAviso = false;
+            police?.clear();
+          }
+          hud.show('Novo em folha', r.estrelas > 0 ? `Pintura nova: a polícia perdeu sua pista · −R$ ${r.preco}` : `Conserto e pintura · −R$ ${r.preco}`, '#9be37a', 3);
+          sound.dinheiro();
+        } else if (r?.tipo === 'salvar') {
+          usouF = true;
+          stats.vida = 100;
+          const ok = salvar();
+          hud.show(ok ? 'Jogo salvo' : 'Não deu para salvar agora', ok ? 'Descansou no esconderijo' : '', ok ? '#9be37a' : '#ff8070', 2.5);
+        }
+      }
+
       if (vivo && !usouF && input.wasPressed('entrar')) {
         if (driving) exitCar();
         else if (!interiors?.dentro) {
@@ -705,7 +801,11 @@ async function main() {
       if (driving && input.wasPressed('resetar')) driving.physics.reset();
       updateCombat(dt);
       if (player.active && vivo) player.fixedUpdate(dt, input, cam.yaw);
-      for (const car of cars) car.fixedUpdate(dt, car === driving && vivo ? readDrive() : { ...NEUTRO, freioDeMao: true });
+      for (const car of cars) car.fixedUpdate(dt, car === driving && vivo && car !== servicos.carroTravado ? readDrive() : { ...NEUTRO, freioDeMao: true });
+      if (driving && driving.vida <= 0 && !motorAvisado) {
+        motorAvisado = true;
+        hud.show('O motor fundiu', 'Leve outro carro ou vá à oficina', '#ff8070', 3);
+      } else if (driving && driving.vida > 0) motorAvisado = false;
 
       // onde o jogador "está" para o mundo lá fora
       playerPos.copy(driving ? driving.position : player.position);
@@ -751,6 +851,15 @@ async function main() {
       peds?.syncVisual(frameTime, gfx.camera.position);
       police?.syncVisual(alpha, frameTime);
       interiors?.syncVisual(frameTime, gfx.camera.position);
+      servicos.syncVisual(gfx.camera.position);
+      // fumaça do motor dos carros batidos
+      if (frameTime > 0)
+        for (const car of allCars()) {
+          if (car.vida >= 45 || car.position.distanceTo(gfx.camera.position) > 120) continue;
+          const chance = car.vida <= 0 ? 0.9 : car.vida < 20 ? 0.5 : 0.2;
+          if (Math.random() < chance) fumaca.emit(car.motorPosition(), car.vida < 20 ? 0x3a3a3a : 0xbdbdbd, car.vida < 20 ? 0.9 : 0.6);
+        }
+      fumaca.update(frameTime);
       if (driving) {
         cam.update(driving.position, frameTime, driving.physics.collider, driving.yaw);
         gfx.followWithSun(driving.position);
@@ -806,7 +915,9 @@ async function main() {
             ? ''
             : interiors?.prompt
               ? interiors.prompt
-              : driving
+              : servicos.prompt
+                ? servicos.prompt
+                : driving
                 ? 'F sair · Espaço freio de mão · R desvirar'
                 : nearestTraffic()
                   ? 'F roubar o carro'
@@ -820,7 +931,7 @@ async function main() {
         dinheiro: stats.dinheiro,
         vida: stats.vida,
         colete: stats.colete,
-        arma: def.nome,
+        arma: driving && driving.vida < 100 ? `${def.nome} · carro ${Math.round(driving.vida)}%` : def.nome,
         municao: def.corpoACorpo ? '' : inventory.recarregandoAgora ? 'recarregando…' : `${inventory.pente[def.id]} / ${inventory.reserva[def.id]}`,
         mirando: mirando && input.isDown('mirar'),
         assalto: interiors?.progresso ?? -1,

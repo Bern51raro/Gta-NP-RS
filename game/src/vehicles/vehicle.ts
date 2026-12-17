@@ -6,6 +6,10 @@ import { VehiclePhysics, type DriveInput, type Vec3 } from './vehiclePhysics';
 
 const WHEEL_KEYS = ['fl', 'fr', 'rl', 'rr'] as const;
 const _q = new THREE.Quaternion();
+/** Variação de velocidade (m/s) num passo que já conta como batida */
+const LIMITE_BATIDA = 4.5;
+/** Pontos de vida perdidos por m/s acima do limite */
+const DANO_POR_MS = 4;
 
 /**
  * Um carro no mundo: física (VehiclePhysics) + modelo 3D.
@@ -20,6 +24,15 @@ export class Vehicle {
   private readonly prevRot = new THREE.Quaternion();
   private readonly currRot = new THREE.Quaternion();
   private readonly wheelCenters: Vec3[];
+  /** Saúde do carro (0..100). Em 0 o motor morre. */
+  vida = 100;
+  /** Materiais da lataria (para pintar na oficina) */
+  private readonly lataria: THREE.MeshStandardMaterial[] = [];
+  private readonly vAntes = new THREE.Vector3();
+  private readonly pAntes = new THREE.Vector3();
+  private primeiroPasso = true;
+  /** Chamado quando o carro leva dano (valor do dano) */
+  onDano: (dano: number) => void = () => {};
 
   private constructor(physics: Physics, readonly spec: VehicleSpec, model: THREE.Object3D, position: Vec3, yaw: number) {
     const body = new THREE.Group();
@@ -50,7 +63,19 @@ export class Vehicle {
     }
 
     model.traverse((o) => {
-      if ((o as THREE.Mesh).isMesh) o.castShadow = o.receiveShadow = true;
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.castShadow = mesh.receiveShadow = true;
+      if (!spec.materialLataria) return;
+      // cada carro tem a sua cópia do material da lataria (a oficina pinta só este)
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      const novos = mats.map((m) => {
+        if (m.name !== spec.materialLataria) return m;
+        const c = (m as THREE.MeshStandardMaterial).clone();
+        this.lataria.push(c);
+        return c;
+      });
+      mesh.material = Array.isArray(mesh.material) ? novos : novos[0];
     });
     this.wheels.forEach((w) => w.spin.traverse((o) => ((o as THREE.Mesh).isMesh ? (o.castShadow = true) : null)));
 
@@ -64,21 +89,26 @@ export class Vehicle {
   static async create(physics: Physics, spec: VehicleSpec, position: Vec3, yaw = 0, color?: THREE.ColorRepresentation): Promise<Vehicle> {
     const gltf = await loadGLTF(spec.modelo);
     const model = gltf.scene.clone(true);
-    if (color !== undefined && spec.materialLataria) {
-      model.traverse((o) => {
-        const mesh = o as THREE.Mesh;
-        if (!mesh.isMesh) return;
-        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-        mesh.material = mats.map((m) => {
-          if (m.name !== spec.materialLataria) return m;
-          const c = (m as THREE.MeshStandardMaterial).clone();
-          c.color.set(color);
-          return c;
-        }) as THREE.Material[];
-        if (mats.length === 1) mesh.material = (mesh.material as THREE.Material[])[0];
-      });
-    }
-    return new Vehicle(physics, spec, model, position, yaw);
+    const v = new Vehicle(physics, spec, model, position, yaw);
+    if (color !== undefined) v.pintar(color);
+    return v;
+  }
+
+  /** Cor atual da lataria (hex) */
+  get cor(): number {
+    return this.lataria[0]?.color.getHex() ?? 0xffffff;
+  }
+
+  pintar(cor: THREE.ColorRepresentation): void {
+    for (const m of this.lataria) m.color.set(cor);
+  }
+
+  consertar(): void {
+    this.vida = 100;
+  }
+
+  get motorMorto(): boolean {
+    return this.vida <= 0;
   }
 
   get position(): THREE.Vector3 {
@@ -108,7 +138,8 @@ export class Vehicle {
   }
 
   fixedUpdate(dt: number, input: DriveInput): void {
-    this.physics.fixedUpdate(dt, input);
+    // motor fundido: não acelera mais
+    this.physics.fixedUpdate(dt, this.vida > 0 ? input : { ...input, acelerador: 0 });
   }
 
   /** Chamar depois do passo de física. */
@@ -116,6 +147,24 @@ export class Vehicle {
     this.prevPos.copy(this.currPos);
     this.prevRot.copy(this.currRot);
     this.capture();
+    // Dano: mudança brusca de velocidade num passo só (batida). Teleportes não contam.
+    const v = this.physics.body.linvel();
+    const dv = Math.hypot(v.x - this.vAntes.x, v.y - this.vAntes.y, v.z - this.vAntes.z);
+    const pulou = this.currPos.distanceTo(this.pAntes) > 3;
+    if (!this.primeiroPasso && !pulou && dv > LIMITE_BATIDA && this.vida > 0) {
+      const dano = Math.min(this.vida, (dv - LIMITE_BATIDA) * DANO_POR_MS);
+      this.vida -= dano;
+      this.onDano(dano);
+    }
+    this.primeiroPasso = false;
+    this.vAntes.set(v.x, v.y, v.z);
+    this.pAntes.copy(this.currPos);
+  }
+
+  /** Ponto do motor (frente do carro), para a fumaça. */
+  motorPosition(target = new THREE.Vector3()): THREE.Vector3 {
+    const [, hy, hz] = this.spec.caixa;
+    return target.set(0, this.spec.alturaCaixa + hy * 0.8, hz * 0.7).applyQuaternion(this.object.quaternion).add(this.object.position);
   }
 
   syncVisual(alpha: number): void {

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Physics } from '../physics/physics';
 import { loadGLTF } from '../core/assets';
 import type { CityData, Predio } from './cityData';
-import type { HeightGrid } from './heightGrid';
+import { HeightGrid } from './heightGrid';
 
 /**
  * Marcos da cidade feitos à mão no Blender (tools/blender/np_marcos.py).
@@ -22,6 +22,8 @@ const MODELOS = {
   labirinto: { arquivo: 'models/marcos/labirinto.glb', eixoLongo: 'x' },
   enxaimelA: { arquivo: 'models/marcos/enxaimel_a.glb', eixoLongo: 'z' },
   enxaimelB: { arquivo: 'models/marcos/enxaimel_b.glb', eixoLongo: 'z' },
+  oficina: { arquivo: 'models/marcos/oficina.glb', eixoLongo: 'z' },
+  esconderijo: { arquivo: 'models/marcos/esconderijo.glb', eixoLongo: 'x' },
 } satisfies Record<string, ModelInfo>;
 
 export interface LandmarkPlacement {
@@ -36,6 +38,8 @@ export interface LandmarkPlacement {
   /** Para não esticar demais modelos que não combinam com a planta. */
   escalaMin?: number;
   escalaMax?: number;
+  /** 'max': o piso do modelo fica na altura do ponto mais alto do terreno (para carros entrarem) */
+  base?: 'min' | 'max';
 }
 
 export interface LandmarkPlan {
@@ -44,6 +48,8 @@ export interface LandmarkPlan {
   excluirPredios: Set<string>;
   /** Círculos sem árvores nem prédios gerados (x, z, raio). */
   excluirCirculos: { x: number; z: number; r: number }[];
+  /** Prédios comuns que viram loja de armas (a porta fica na calçada em frente) */
+  armarias: { nome: string; x: number; z: number }[];
 }
 
 // ---------------------------------------------------------------- geometria da planta
@@ -153,8 +159,8 @@ function findBuilding(city: CityData, x: number, z: number, maxDist = 45): Predi
 }
 
 // ---------------------------------------------------------------- plano
-export function planLandmarks(city: CityData): LandmarkPlan {
-  const plan: LandmarkPlan = { placements: [], excluirPredios: new Set(), excluirCirculos: [] };
+export function planLandmarks(city: CityData, heights?: Float32Array): LandmarkPlan {
+  const plan: LandmarkPlan = { placements: [], excluirPredios: new Set(), excluirCirculos: [], armarias: [] };
   const marco = (nome: string) => city.marcos.find((m) => m.nome === nome);
 
   const replaceBuilding = (nome: string, modelo: keyof typeof MODELOS, x: number, z: number, escalaMin = 0.7, escalaMax = 1.3) => {
@@ -234,12 +240,109 @@ export function planLandmarks(city: CityData): LandmarkPlan {
   if (praca) plan.excluirCirculos.push({ x: praca.x, z: praca.z, r: 24 });
   // nada de árvore atravessando as casas
   for (const p of plan.placements) if (p.modelo.startsWith('enxaimel')) plan.excluirCirculos.push({ x: p.x, z: p.z, r: 9 });
+
+  // Oficina, esconderijo e lojas de armas em prédios reais, perto da praça
+  if (heights && praca) {
+    const grid = new HeightGrid(city.terreno, heights);
+    const usados = new Set<string>(plan.excluirPredios);
+    const ocupar = (b: Predio, box: ReturnType<typeof orientedBox>) => {
+      usados.add(b.id);
+      for (const p of city.predios) {
+        if (usados.has(p.id)) continue;
+        const c = centroid(p.contorno);
+        if (Math.hypot(c.x - box.cx, c.z - box.cz) < 30) usados.add(p.id);
+      }
+    };
+    const oficina = escolherLote(city, grid, usados, praca, { dAlvo: 230, dMax: 650, areaMin: 70, areaMax: 320, ruas: ['primary', 'secondary', 'tertiary', 'unclassified', 'residential'], plano: 0.7 });
+    if (oficina) {
+      const { b, box } = oficina;
+      plan.excluirPredios.add(b.id);
+      ocupar(b, box);
+      for (const p of city.predios) {
+        const c = centroid(p.contorno);
+        if (p.gerado && Math.hypot(c.x - box.cx, c.z - box.cz) < 16) plan.excluirPredios.add(p.id);
+      }
+      plan.placements.push({ nome: 'Oficina', modelo: 'oficina', x: box.cx, z: box.cz, yaw: faceRoadYaw(city, box, 'z'), base: 'max' });
+      plan.excluirCirculos.push({ x: box.cx, z: box.cz, r: 14 });
+    }
+    const esc = escolherLote(city, grid, usados, praca, { dAlvo: 380, dMax: 800, areaMin: 60, areaMax: 260, ruas: ['residential', 'unclassified', 'living_street'], plano: 0.9 });
+    if (esc) {
+      const { b, box } = esc;
+      plan.excluirPredios.add(b.id);
+      ocupar(b, box);
+      for (const p of city.predios) {
+        const c = centroid(p.contorno);
+        if (p.gerado && Math.hypot(c.x - box.cx, c.z - box.cz) < 14) plan.excluirPredios.add(p.id);
+      }
+      plan.placements.push({ nome: 'Esconderijo', modelo: 'esconderijo', x: box.cx, z: box.cz, yaw: faceRoadYaw(city, box, 'x'), base: 'max' });
+      plan.excluirCirculos.push({ x: box.cx, z: box.cz, r: 12 });
+    }
+    for (const [i, dAlvo] of [140, 520].entries()) {
+      const a = escolherLote(city, grid, usados, praca, { dAlvo, dMax: dAlvo + 400, areaMin: 90, areaMax: 700, ruas: ['primary', 'secondary', 'tertiary', 'residential', 'unclassified'], plano: 99 });
+      if (!a) continue;
+      ocupar(a.b, a.box);
+      plan.armarias.push({ nome: i === 0 ? 'Armas Serra Gaúcha' : 'Caça e Tiro Pinhal', x: a.box.cx, z: a.box.cz });
+    }
+  }
   return plan;
 }
 
+/**
+ * Procura um prédio do OSM bom para virar oficina, esconderijo ou loja: perto
+ * de uma rua de carro, num terreno quase plano e a uma distância da praça.
+ */
+function escolherLote(
+  city: CityData,
+  grid: HeightGrid,
+  usados: Set<string>,
+  centro: { x: number; z: number },
+  o: { dAlvo: number; dMax: number; areaMin: number; areaMax: number; ruas: string[]; plano: number },
+): { b: Predio; box: ReturnType<typeof orientedBox> } | null {
+  const cands: { b: Predio; c: { x: number; z: number }; d: number }[] = [];
+  for (const b of city.predios) {
+    if (b.gerado || usados.has(b.id)) continue;
+    const c = centroid(b.contorno);
+    const d = Math.hypot(c.x - centro.x, c.z - centro.z);
+    if (d > o.dMax || d < 60) continue;
+    const area = polyArea(b.contorno);
+    if (area < o.areaMin || area > o.areaMax) continue;
+    cands.push({ b, c, d });
+  }
+  cands.sort((a, b) => Math.abs(a.d - o.dAlvo) - Math.abs(b.d - o.dAlvo));
+  for (const { b } of cands.slice(0, 400)) {
+    const box = orientedBox(b.contorno);
+    // rua do tipo certo, perto da frente
+    let melhor = Infinity, tipo = '';
+    for (const r of city.ruas) {
+      if (r.pedestre || r.ponte) continue;
+      const p = r.pontos;
+      if (Math.abs(p[0] - box.cx) > 900 && Math.abs(p[p.length - 2] - box.cx) > 900) continue;
+      for (let k = 0; k < p.length; k += 2) {
+        const d = Math.hypot(p[k] - box.cx, p[k + 1] - box.cz) - r.largura / 2;
+        if (d < melhor) (melhor = d), (tipo = r.tipo);
+      }
+    }
+    const meio = Math.min(box.along, box.across) / 2;
+    if (!o.ruas.includes(tipo) || melhor < meio + 2 || melhor > meio + 14) continue;
+    // terreno quase plano embaixo
+    let lo = Infinity, hi = -Infinity;
+    for (const [u, v] of [[0, 0], [-1, -1], [1, -1], [1, 1], [-1, 1], [0, 1], [0, -1], [1, 0], [-1, 0]]) {
+      const x = box.cx + (box.dirX * u * box.along) / 2 - (box.dirZ * v * box.across) / 2;
+      const z = box.cz + (box.dirZ * u * box.along) / 2 + (box.dirX * v * box.across) / 2;
+      const h = grid.sample(x, z);
+      lo = Math.min(lo, h);
+      hi = Math.max(hi, h);
+    }
+    if (hi - lo > o.plano) continue;
+    return { b, box };
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------- montagem
-export async function placeLandmarks(plan: LandmarkPlan, grid: HeightGrid, physics: Physics, group: THREE.Group): Promise<void> {
+export async function placeLandmarks(plan: LandmarkPlan, grid: HeightGrid, physics: Physics, group: THREE.Group): Promise<Map<string, THREE.Object3D>> {
   const R = physics.rapier;
+  const colocados = new Map<string, THREE.Object3D>();
   for (const pl of plan.placements) {
     const info = MODELOS[pl.modelo];
     const gltf = await loadGLTF(info.arquivo);
@@ -255,12 +358,16 @@ export async function placeLandmarks(plan: LandmarkPlan, grid: HeightGrid, physi
 
     // Altura: o ponto mais baixo do terreno sob o modelo
     const half = (Math.max(size.x, size.z) * s) / 2;
-    let y = Infinity;
-    for (const [dx, dz] of [[0, 0], [-1, -1], [1, -1], [1, 1], [-1, 1]]) y = Math.min(y, grid.sample(pl.x + dx * half * 0.7, pl.z + dz * half * 0.7));
+    let y = pl.base === 'max' ? -Infinity : Infinity;
+    for (const [dx, dz] of [[0, 0], [-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      const h = grid.sample(pl.x + dx * half * 0.7, pl.z + dz * half * 0.7);
+      y = pl.base === 'max' ? Math.max(y, h) : Math.min(y, h);
+    }
 
     model.scale.setScalar(s);
     model.rotation.y = pl.yaw;
-    model.position.set(pl.x, y - 0.25, pl.z);
+    model.position.set(pl.x, y - (pl.base === 'max' ? 0.3 : 0.25), pl.z);
+    colocados.set(pl.nome, model);
     model.name = pl.nome;
     model.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) o.castShadow = o.receiveShadow = true;
@@ -287,4 +394,5 @@ export async function placeLandmarks(plan: LandmarkPlan, grid: HeightGrid, physi
     });
     if (idx.length) physics.world.createCollider(R.ColliderDesc.trimesh(new Float32Array(pos), new Uint32Array(idx)));
   }
+  return colocados;
 }

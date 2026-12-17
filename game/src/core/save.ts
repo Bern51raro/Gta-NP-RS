@@ -13,6 +13,8 @@ export interface SaveData {
   fechados: Record<string, number>;
   tempoDeJogo: number;
   quando: number;
+  /** Carro guardado na garagem do esconderijo */
+  garagem?: { id: string; cor: number };
 }
 
 const CHAVE = 'gta-np-save-v1';

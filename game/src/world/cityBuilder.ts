@@ -194,7 +194,14 @@ export function buildCity(
     roadCollider.idx.push(o, o + 1, o + 2, o, o + 2, o + 3);
   };
 
-  for (const r of city.ruas) buildRoad(r, chunks, addColliderQuad);
+  const addColliderTri = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3) => {
+    const o = roadCollider.pos.length / 3;
+    roadCollider.pos.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+    roadCollider.idx.push(o, o + 1, o + 2);
+  };
+
+  for (const r of city.ruas) buildRoad(r, grid, chunks, addColliderQuad);
+  buildJunctions(city.ruas, grid, chunks, addColliderTri);
 
   if (roadCollider.idx.length) {
     physics.world.createCollider(
@@ -262,15 +269,21 @@ const terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughnes
 if (typeof document !== 'undefined') terrainMat.map = tex.makeGrass();
 
 // ---------------------------------------------------------------- rua
-function buildRoad(r: Rua, chunks: Chunks, addCollider: (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3) => void) {
+/** Ruas mais importantes ficam um pouquinho por cima nas sobreposições (evita o asfalto "piscar"). */
+const PRIORIDADE: Record<string, number> = { trunk: 3, primary: 3, secondary: 2, tertiary: 2, primary_link: 1, tertiary_link: 1 };
+
+function buildRoad(r: Rua, grid: HeightGrid, chunks: Chunks, addCollider: (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3) => void) {
   const p = r.pontos;
   const n = p.length / 2;
   if (n < 2) return;
   const hw = r.largura / 2;
   const kind = r.terra ? 'terra' : r.pedestre ? 'calcada' : 'asfalto';
+  const extra = (PRIORIDADE[r.tipo] ?? 0) * 0.008;
 
-  // Normal lateral de cada ponto (média dos segmentos vizinhos)
+  // Normal lateral de cada ponto (média dos segmentos vizinhos), com "meia-esquadria":
+  // numa curva fechada a rua não afina nem vira uma ponta de flecha.
   const side: [number, number][] = [];
+  const miter: number[] = [];
   for (let k = 0; k < n; k++) {
     const a = Math.max(0, k - 1), b = Math.min(n - 1, k + 1);
     let dx = p[b * 2] - p[a * 2], dz = p[b * 2 + 1] - p[a * 2 + 1];
@@ -278,24 +291,38 @@ function buildRoad(r: Rua, chunks: Chunks, addCollider: (a: THREE.Vector3, b: TH
     dx /= len;
     dz /= len;
     side.push([-dz, dx]);
+    let m = 1;
+    if (k > 0 && k < n - 1) {
+      const sx = p[k * 2 + 2] - p[k * 2], sz = p[k * 2 + 3] - p[k * 2 + 1];
+      const sl = Math.hypot(sx, sz) || 1;
+      const cos = (-sz / sl) * -dz + (sx / sl) * dx;
+      m = 1 / Math.max(0.6, cos);
+    }
+    miter.push(m);
   }
   const dist: number[] = [0];
   for (let k = 1; k < n; k++) dist.push(dist[k - 1] + Math.hypot(p[k * 2] - p[k * 2 - 2], p[k * 2 + 1] - p[k * 2 - 1]));
 
-  const at = (k: number, off: number, lift: number) =>
-    new THREE.Vector3(p[k * 2] + side[k][0] * off, r.alturas[k] + lift, p[k * 2 + 1] + side[k][1] * off);
+  // Cada vértice pega a altura do chão no próprio lugar (o chão em volta das ruas já é a
+  // superfície das ruas). Assim duas ruas que se cruzam ficam na mesma altura, sem degrau
+  // e sem uma "entrar" na outra. Pontes seguem a reta entre as cabeceiras.
+  const at = (k: number, off: number, lift: number) => {
+    const x = p[k * 2] + side[k][0] * off * miter[k], z = p[k * 2 + 1] + side[k][1] * off * miter[k];
+    const y = r.ponte ? r.alturas[k] : grid.sample(x, z);
+    return new THREE.Vector3(x, y + lift + extra, z);
+  };
 
   // Faixa contínua entre dois deslocamentos laterais
-  const strip = (bucketKind: string, o0: number, o1: number, lift: number, vScale: number, collide: boolean, uSpan = 1, skip?: Set<number>) => {
+  const strip = (bucketKind: string, o0: number, o1: number, lift: number, vScale: number, collide: boolean, uSpan = 1, skip?: Set<number>, u0 = 0) => {
     for (let k = 0; k < n - 1; k++) {
       if (skip?.has(k)) continue;
       const mx = (p[k * 2] + p[k * 2 + 2]) / 2, mz = (p[k * 2 + 1] + p[k * 2 + 3]) / 2;
       const b = chunks.get(bucketKind, mx, mz);
       const a0 = at(k, o0, lift), a1 = at(k, o1, lift), b0 = at(k + 1, o0, lift), b1 = at(k + 1, o1, lift);
-      const i0 = b.vertex(a0.x, a0.y, a0.z, 0, 1, 0, 0, dist[k] / vScale);
-      const i1 = b.vertex(a1.x, a1.y, a1.z, 0, 1, 0, uSpan, dist[k] / vScale);
-      const i2 = b.vertex(b1.x, b1.y, b1.z, 0, 1, 0, uSpan, dist[k + 1] / vScale);
-      const i3 = b.vertex(b0.x, b0.y, b0.z, 0, 1, 0, 0, dist[k + 1] / vScale);
+      const i0 = b.vertex(a0.x, a0.y, a0.z, 0, 1, 0, u0, dist[k] / vScale);
+      const i1 = b.vertex(a1.x, a1.y, a1.z, 0, 1, 0, u0 + uSpan, dist[k] / vScale);
+      const i2 = b.vertex(b1.x, b1.y, b1.z, 0, 1, 0, u0 + uSpan, dist[k + 1] / vScale);
+      const i3 = b.vertex(b0.x, b0.y, b0.z, 0, 1, 0, u0, dist[k + 1] / vScale);
       // ordem para a face ficar virada para cima
       if (o0 < o1) b.quad(i0, i1, i2, i3);
       else b.quad(i0, i3, i2, i1);
@@ -303,13 +330,20 @@ function buildRoad(r: Rua, chunks: Chunks, addCollider: (a: THREE.Vector3, b: TH
     }
   };
 
-  strip(kind, -hw, hw, ROAD_LIFT, r.largura, true, r.largura / 4);
+  // a pista é dividida em faixas de até 3,5 m para acompanhar o relevo também na largura
+  const partes = Math.max(1, Math.ceil(r.largura / 3.5));
+  for (let i = 0; i < partes; i++) {
+    const o0 = -hw + (r.largura * i) / partes, o1 = -hw + (r.largura * (i + 1)) / partes;
+    strip(kind, o0, o1, ROAD_LIFT, r.largura, true, r.largura / 4 / partes, undefined, (r.largura / 4) * (i / partes));
+  }
 
   if (!r.pedestre && !r.terra && r.largura >= 6) {
     if (!r.maoUnica) strip('faixa', -0.08, 0.08, ROAD_LIFT, 6, false);
     if (['primary', 'secondary', 'tertiary', 'trunk'].includes(r.tipo)) {
-      strip('borda', hw - 0.45, hw - 0.3, ROAD_LIFT, 1, false);
-      strip('borda', -hw + 0.3, -hw + 0.45, ROAD_LIFT, 1, false);
+      // a linha branca da borda some onde outra rua chega (mesmos cortes da calçada)
+      const corteE = new Set(r.semCalcada?.[0] ?? []), corteD = new Set(r.semCalcada?.[1] ?? []);
+      strip('borda', hw - 0.45, hw - 0.3, ROAD_LIFT, 1, false, 1, corteD);
+      strip('borda', -hw + 0.3, -hw + 0.45, ROAD_LIFT, 1, false, 1, corteE);
     }
   }
 
@@ -333,6 +367,56 @@ function buildRoad(r: Rua, chunks: Chunks, addCollider: (a: THREE.Vector3, b: TH
         if (s > 0) b.quad(i0, i1, i2, i3);
         else b.quad(i0, i3, i2, i1);
       }
+    }
+  }
+}
+
+// ---------------------------------------------------------------- cruzamentos
+/**
+ * Onde duas ou mais ruas se encontram (ponto em comum no OSM), um disco de asfalto
+ * cobre o "buraco" em forma de cunha entre as pontas retas das ruas.
+ */
+function buildJunctions(
+  ruas: Rua[],
+  grid: HeightGrid,
+  chunks: Chunks,
+  addCollider: (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3) => void,
+) {
+  const nos = new Map<string, { x: number; z: number; raio: number; ruas: number; terra: boolean; ponte: boolean }>();
+  for (const r of ruas) {
+    if (r.pedestre) continue;
+    const p = r.pontos;
+    for (let k = 0; k < p.length / 2; k++) {
+      const key = `${p[k * 2].toFixed(1)},${p[k * 2 + 1].toFixed(1)}`;
+      let no = nos.get(key);
+      if (!no) nos.set(key, (no = { x: p[k * 2], z: p[k * 2 + 1], raio: 0, ruas: 0, terra: true, ponte: false }));
+      no.ruas++;
+      no.raio = Math.max(no.raio, r.largura / 2);
+      if (!r.terra) no.terra = false;
+      if (r.ponte) no.ponte = true;
+    }
+  }
+  const LADOS = 20;
+  for (const no of nos.values()) {
+    if (no.ruas < 2 || no.ponte) continue;
+    const b = chunks.get(no.terra ? 'terra' : 'asfalto', no.x, no.z);
+    const lift = ROAD_LIFT - 0.02;
+    const c = new THREE.Vector3(no.x, grid.sample(no.x, no.z) + lift, no.z);
+    const ic = b.vertex(c.x, c.y, c.z, 0, 1, 0, c.x / 4, c.z / 4);
+    const anel: THREE.Vector3[] = [];
+    const ids: number[] = [];
+    for (let i = 0; i < LADOS; i++) {
+      const a = (i / LADOS) * Math.PI * 2;
+      const x = no.x + Math.cos(a) * no.raio, z = no.z + Math.sin(a) * no.raio;
+      const v = new THREE.Vector3(x, grid.sample(x, z) + lift, z);
+      anel.push(v);
+      ids.push(b.vertex(v.x, v.y, v.z, 0, 1, 0, x / 4, z / 4));
+    }
+    for (let i = 0; i < LADOS; i++) {
+      const j = (i + 1) % LADOS;
+      // face para cima: centro, próximo, atual (ângulo cresce de +X para +Z)
+      b.idx.push(ic, ids[j], ids[i]);
+      addCollider(c, anel[j], anel[i]);
     }
   }
 }

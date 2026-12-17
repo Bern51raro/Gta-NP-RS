@@ -8,7 +8,7 @@ import type { CityData, Poi } from './cityData';
 import type { RoadGraph, EdgeSample } from '../ai/roadGraph';
 import { createPedestrianModel, type PedClip, type PedestrianModel } from '../ai/pedestrianModel';
 
-export type TipoInterior = 'loja' | 'banco';
+export type TipoInterior = 'loja' | 'banco' | 'armas';
 
 /** Um endereço com porta: banco, mercado, posto ou farmácia com nome real. */
 export interface Local {
@@ -26,11 +26,11 @@ export interface Local {
   marcador: THREE.Object3D;
 }
 
-const ARQUIVO: Record<TipoInterior, string> = { loja: 'models/interiores/loja.glb', banco: 'models/interiores/banco.glb' };
+const ARQUIVO: Record<TipoInterior, string> = { loja: 'models/interiores/loja.glb', banco: 'models/interiores/banco.glb', armas: 'models/interiores/armaria.glb' };
 /** Os interiores ficam longe do mapa (como nos GTA), um de cada tipo. */
-const ORIGEM: Record<TipoInterior, THREE.Vector3> = { loja: new THREE.Vector3(4000, 0, 4000), banco: new THREE.Vector3(4060, 0, 4000) };
+const ORIGEM: Record<TipoInterior, THREE.Vector3> = { loja: new THREE.Vector3(4000, 0, 4000), banco: new THREE.Vector3(4060, 0, 4000), armas: new THREE.Vector3(4120, 0, 4000) };
 const VALORES: Record<string, [number, number]> = { banco: [2500, 4500], posto: [400, 900], mercado: [500, 1100], farmacia: [300, 700] };
-const TEMPO_RENDER: Record<TipoInterior, number> = { loja: 3.5, banco: 5 };
+const TEMPO_RENDER: Record<TipoInterior, number> = { loja: 3.5, banco: 5, armas: 4 };
 const RECARGA_LOCAL = 300; // s até poder assaltar o mesmo lugar de novo
 const VALOR_COFRE: [number, number] = [9000, 16000];
 const TEMPO_COFRE = 8;
@@ -44,6 +44,8 @@ interface Instancia {
   cofre?: THREE.Vector3;
   cofreDinheiro?: THREE.Vector3;
   cofrePorta?: THREE.Object3D;
+  /** Loja de armas: onde o cliente fica para comprar */
+  balcao?: THREE.Vector3;
   luzes: THREE.Vector3[];
   marcadorSaida: THREE.Object3D;
 }
@@ -116,6 +118,8 @@ export interface InteriorEvents {
   alarme: (tipo: TipoInterior, porta: THREE.Vector3) => void;
   /** Mata ou fere atendente */
   atendenteFerido: (morreu: boolean, autor: Autor, porta: THREE.Vector3) => void;
+  /** Loja de armas: o jogador pediu para ver as armas no balcão */
+  comprar?: (local: Local) => void;
 }
 
 /**
@@ -154,13 +158,14 @@ export class Interiors {
   private rnd = () => ((this.seed = (this.seed * 16807) % 2147483647) / 2147483647);
 
   /** Carrega os interiores e cria as portas a partir dos pontos de interesse do mapa. */
-  async load(city: CityData, ruas: RoadGraph): Promise<void> {
-    for (const tipo of ['loja', 'banco'] as TipoInterior[]) await this.loadInstance(tipo);
+  async load(city: CityData, ruas: RoadGraph, armarias: { nome: string; x: number; z: number }[] = []): Promise<void> {
+    for (const tipo of ['loja', 'banco', 'armas'] as TipoInterior[]) await this.loadInstance(tipo);
     const s: EdgeSample = { x: 0, y: 0, z: 0, dx: 0, dz: 1 };
     const usados: Poi[] = [];
-    for (const p of city.pois) {
+    const lista: Poi[] = [...city.pois, ...armarias.map((a) => ({ ...a, tipo: 'armas' }) as unknown as Poi)];
+    for (const p of lista) {
       const categoria = p.tipo;
-      if (!(categoria in VALORES)) continue;
+      if (!(categoria in VALORES) && categoria !== 'armas') continue;
       if (Math.hypot(p.x, p.z) > 1100) continue; // fora do centro jogável
       if (usados.some((u) => Math.hypot(u.x - p.x, u.z - p.z) < 12)) continue;
       const n = ruas.nearest(p.x, p.z, 60);
@@ -172,16 +177,16 @@ export class Interiors {
       const off = e.rua.largura / 2 + Math.max(1.2, e.rua.calcada * 0.7);
       const nx = -s.dz * lado, nz = s.dx * lado; // normal para o lado do prédio
       const porta = new THREE.Vector3(s.x + nx * off, s.y + 0.25, s.z + nz * off);
-      const tipo: TipoInterior = categoria === 'banco' ? 'banco' : 'loja';
+      const tipo: TipoInterior = categoria === 'banco' ? 'banco' : categoria === 'armas' ? 'armas' : 'loja';
       const local: Local = {
         nome: p.nome,
         tipo,
         categoria,
         porta,
         yawSaida: Math.atan2(-nx, -nz),
-        valor: VALORES[categoria],
+        valor: VALORES[categoria] ?? [0, 0],
         fechadoAte: 0,
-        marcador: this.makeMarker(p.nome, tipo === 'banco' ? 0x3fbf6f : 0xf2c230),
+        marcador: this.makeMarker(p.nome, tipo === 'banco' ? 0x3fbf6f : tipo === 'armas' ? 0xe0453a : 0xf2c230),
       };
       local.marcador.position.copy(porta);
       this.scene.add(local.marcador);
@@ -254,6 +259,7 @@ export class Interiors {
       cofre: pt('cofre') ?? undefined,
       cofreDinheiro: pt('cofre_dinheiro') ?? undefined,
       cofrePorta: root.getObjectByName('cofre_porta') ?? undefined,
+      balcao: pt('balcao') ?? undefined,
       luzes,
       marcadorSaida,
     });
@@ -405,6 +411,18 @@ export class Interiors {
         this.exit();
         return 0;
       }
+    }
+    // loja de armas: não se assalta, se compra (matar o vendedor ainda chama a polícia)
+    if (l.tipo === 'armas') {
+      const vendedor = this.clerks[0];
+      if (ctx.mira && vendedor?.vivo) vendedor.rendido = 1;
+      if (it.balcao && ctx.pos.distanceTo(it.balcao) < 1.6) {
+        if (vendedor?.vivo) {
+          this.prompt = 'F ver as armas';
+          if (ctx.interagir) this.ev.comprar?.(l);
+        } else this.prompt = 'Não tem ninguém para atender';
+      } else if (!this.prompt) this.prompt = vendedor?.vivo ? 'Vá até o balcão para comprar' : '';
+      return 0;
     }
     // render o caixa
     const pode = l.fechadoAte <= ctx.tempo && this.assalto !== 'alarme' && this.assalto !== 'pago';

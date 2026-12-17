@@ -64,3 +64,14 @@ body.dano::after {
 #pausa button { display: block; width: 100%; margin: 8px 0; padding: 10px; border: 0; border-radius: 8px; font: 600 16px system-ui, sans-serif; background: #ffd23a; color: #111; cursor: pointer; }
 #pausa button.secundario { background: #3a3d44; color: #fff; }
 #pausa button.perigo { background: #c33; color: #fff; }
+
+/* loja de armas */
+#armaria { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 440px; background: rgba(18,18,20,.94); border: 1px solid #5a1f1b; border-radius: 12px; padding: 18px 20px 14px; display: none; pointer-events: auto; text-shadow: none; font: 15px system-ui, sans-serif; }
+#armaria.on { display: block; }
+#armaria h2 { margin: 0 0 10px; font: 800 22px system-ui, sans-serif; color: #ff6a5c; letter-spacing: .03em; }
+#armaria .item { display: flex; justify-content: space-between; padding: 8px 10px; border-radius: 6px; cursor: pointer; }
+#armaria .item.sel { background: #ffd23a; color: #111; }
+#armaria .item.caro b { color: #ff7b70; }
+#armaria .item.sel.caro b { color: #8a1a12; }
+#armaria .item.tem { opacity: .45; }
+#armaria > div:last-child { margin-top: 10px; font-size: 13px; opacity: .75; min-height: 18px; }
