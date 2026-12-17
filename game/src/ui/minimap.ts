@@ -3,7 +3,7 @@ import type { CityData } from '../world/cityData';
 /** Metros por pixel da imagem base do mapa. */
 const ESCALA = 2;
 
-export type TipoIcone = 'banco' | 'loja' | 'hospital' | 'policia' | 'marco';
+export type TipoIcone = 'banco' | 'loja' | 'hospital' | 'policia' | 'marco' | 'arma';
 
 export interface Icone {
   x: number;
@@ -34,6 +34,8 @@ export interface MinimapState {
   busca: { x: number; z: number; r: number } | null;
   /** Mapa grande aberto (tecla M) */
   grande: boolean;
+  /** Caminho do GPS até o destino (x0, z0, x1, z1, …), ou null */
+  rota: number[] | null;
 }
 
 const CORES: Record<TipoIcone, string> = {
@@ -42,8 +44,9 @@ const CORES: Record<TipoIcone, string> = {
   hospital: '#ff4d4d',
   policia: '#3d7bff',
   marco: '#c58cff',
+  arma: '#8d949c',
 };
-const LETRA: Record<TipoIcone, string> = { banco: '$', loja: 'L', hospital: '+', policia: 'P', marco: '★' };
+const LETRA: Record<TipoIcone, string> = { banco: '$', loja: 'L', hospital: '+', policia: 'P', marco: '★', arma: 'A' };
 
 /**
  * Minimapa redondo no canto (gira com a câmera) e mapa grande com a tecla M.
@@ -61,6 +64,14 @@ export class Minimap {
   private readonly minZ: number;
   icones: Icone[] = [];
   private t = 0;
+  /** Destino marcado no mapa (GPS), ou null */
+  destino: { x: number; z: number } | null = null;
+  /** Chamado quando o jogador marca ou tira o destino */
+  onDestino: (d: { x: number; z: number } | null) => void = () => {};
+  /** Vista do mapa grande: centro (m) e metros por pixel da tela */
+  private vista = { x: 0, z: 0, mpp: 1.2 };
+  private aberto = false;
+  private arrasto: { x: number; y: number; vx: number; vz: number; moveu: boolean } | null = null;
 
   constructor(city: CityData) {
     const L = city.limites;
@@ -85,11 +96,70 @@ export class Minimap {
     legenda.innerHTML =
       `<b>Nova Petrópolis</b>` +
       (Object.keys(CORES) as TipoIcone[])
-        .map((k) => `<span><i style="background:${CORES[k]}">${LETRA[k]}</i>${{ banco: 'Banco', loja: 'Loja / posto', hospital: 'Hospital', policia: 'Polícia', marco: 'Ponto turístico' }[k]}</span>`)
+        .map((k) => `<span><i style="background:${CORES[k]}">${LETRA[k]}</i>${{ banco: 'Banco', loja: 'Loja / posto', hospital: 'Hospital', policia: 'Polícia', marco: 'Ponto turístico', arma: 'Arma, colete ou vida' }[k]}</span>`)
         .join('') +
-      `<small>M fecha o mapa</small>`;
+      `<span><i style="background:#ffd23a">◆</i>Destino (GPS)</span>` +
+      `<small>Arraste para mover · roda do mouse: zoom<br>Clique para marcar o destino · botão direito tira<br>M ou Esc fecha o mapa</small>`;
     this.grandeEl.append(this.grandeCanvas, legenda);
     document.getElementById('hud')!.appendChild(this.grandeEl);
+    this.ligarMouse();
+  }
+
+  /** Arrastar move o mapa, a roda dá zoom, clique marca o destino. */
+  private ligarMouse(): void {
+    const cv = this.grandeCanvas;
+    const mundo = (cx: number, cy: number) => {
+      const r = cv.getBoundingClientRect();
+      return { x: this.vista.x + (cx - r.left - r.width / 2) * this.vista.mpp, z: this.vista.z + (cy - r.top - r.height / 2) * this.vista.mpp };
+    };
+    cv.addEventListener('contextmenu', (e) => e.preventDefault());
+    cv.addEventListener('pointerdown', (e) => {
+      if (e.button === 2) {
+        this.marcar(null);
+        return;
+      }
+      this.arrasto = { x: e.clientX, y: e.clientY, vx: this.vista.x, vz: this.vista.z, moveu: false };
+      cv.setPointerCapture(e.pointerId);
+    });
+    cv.addEventListener('pointermove', (e) => {
+      const a = this.arrasto;
+      if (!a) return;
+      const dx = e.clientX - a.x, dy = e.clientY - a.y;
+      if (Math.hypot(dx, dy) > 4) a.moveu = true;
+      this.vista.x = a.vx - dx * this.vista.mpp;
+      this.vista.z = a.vz - dy * this.vista.mpp;
+    });
+    cv.addEventListener('pointerup', (e) => {
+      const a = this.arrasto;
+      this.arrasto = null;
+      if (a && !a.moveu && e.button === 0) this.marcar(mundo(e.clientX, e.clientY));
+    });
+    cv.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const antes = mundo(e.clientX, e.clientY);
+        this.vista.mpp = Math.min(6, Math.max(0.35, this.vista.mpp * Math.exp(e.deltaY * 0.0015)));
+        // zoom em direção ao cursor
+        const depois = mundo(e.clientX, e.clientY);
+        this.vista.x += antes.x - depois.x;
+        this.vista.z += antes.z - depois.z;
+      },
+      { passive: false },
+    );
+  }
+
+  /** Marca (ou tira, com null) o destino do GPS. */
+  marcar(d: { x: number; z: number } | null): void {
+    this.destino = d;
+    this.onDestino(d);
+  }
+
+  /** Move a vista do mapa grande (teclas). */
+  moverVista(dx: number, dz: number): void {
+    this.vista.x += dx * this.vista.mpp;
+    this.vista.z += dz * this.vista.mpp;
   }
 
   private px(x: number): number {
@@ -186,9 +256,46 @@ export class Minimap {
     c.restore();
   }
 
+  private desenharRota(c: CanvasRenderingContext2D, rota: number[] | null, fx: (x: number) => number, fz: (z: number) => number, largura: number): void {
+    if (!rota || rota.length < 4) return;
+    c.lineCap = 'round';
+    c.lineJoin = 'round';
+    for (const [cor, lw] of [['rgba(0,0,0,0.6)', largura * 1.6], ['#b45cff', largura]] as const) {
+      c.strokeStyle = cor;
+      c.lineWidth = lw;
+      c.beginPath();
+      for (let i = 0; i < rota.length; i += 2) {
+        const x = fx(rota[i]), y = fz(rota[i + 1]);
+        if (i === 0) c.moveTo(x, y);
+        else c.lineTo(x, y);
+      }
+      c.stroke();
+    }
+  }
+
+  private losango(c: CanvasRenderingContext2D, x: number, y: number, s: number): void {
+    c.beginPath();
+    c.moveTo(x, y - s);
+    c.lineTo(x + s * 0.7, y);
+    c.lineTo(x, y + s);
+    c.lineTo(x - s * 0.7, y);
+    c.closePath();
+    c.fillStyle = '#ffd23a';
+    c.strokeStyle = '#000';
+    c.lineWidth = 2;
+    c.fill();
+    c.stroke();
+  }
+
   update(dt: number, s: MinimapState): void {
     this.t += dt;
     this.grandeEl.classList.toggle('on', s.grande);
+    if (s.grande && !this.aberto) {
+      // abre centrado no jogador
+      this.vista.x = s.x;
+      this.vista.z = s.z;
+    }
+    this.aberto = s.grande;
     this.mini.style.display = s.grande ? 'none' : '';
     if (s.grande) this.desenharGrande(s);
     else this.desenharMini(s);
@@ -222,6 +329,7 @@ export class Minimap {
       c.fill();
       c.stroke();
     }
+    this.desenharRota(c, s.rota, (x) => this.px(x), (z) => this.pz(z), 5 / (k * ESCALA));
     c.restore();
 
     // ícones: posição girada, mas desenhados de pé; os de fora ficam na borda
@@ -240,9 +348,14 @@ export class Minimap {
     };
     const tam = W * 0.075;
     for (const ic of this.icones) {
+      if (ic.tipo === 'arma') continue; // só no mapa grande
       const longe = Math.hypot(ic.x - s.x, ic.z - s.z) > s.alcance * 2.5;
       const p = tela(ic.x, ic.z, ic.tipo === 'banco' && !longe);
       if (p) this.icone(c, p[0], p[1], ic.tipo, tam);
+    }
+    if (this.destino) {
+      const p = tela(this.destino.x, this.destino.z, true)!;
+      this.losango(c, p[0], p[1], W * 0.045);
     }
     const pisca = Math.floor(this.t * 5) % 2 === 0;
     for (const b of s.policia) {
@@ -285,9 +398,9 @@ export class Minimap {
       cv.height = h;
     }
     const c = this.gctx;
-    // mostra uns 1,6 km em volta do jogador
-    const k = Math.min(w, h) / (1600 / ESCALA);
-    const ox = w / 2 - this.px(s.x) * k, oy = h / 2 - this.pz(s.z) * k;
+    // vista que o jogador move e aproxima; k = pixels do canvas por pixel da imagem base
+    const k = (ESCALA / this.vista.mpp) * dpr;
+    const ox = w / 2 - this.px(this.vista.x) * k, oy = h / 2 - this.pz(this.vista.z) * k;
     c.fillStyle = '#26351f';
     c.fillRect(0, 0, w, h);
     c.drawImage(this.base, ox, oy, this.base.width * k, this.base.height * k);
@@ -325,7 +438,23 @@ export class Minimap {
       c.arc(x, y, 5 * dpr, 0, Math.PI * 2);
       c.fill();
     }
+    c.save();
+    c.translate(ox, oy);
+    c.scale(k, k);
+    this.desenharRota(c, s.rota, (x) => this.px(x), (z) => this.pz(z), (6 * dpr) / k);
+    c.restore();
+    if (this.destino) {
+      const [dx, dy] = tela(this.destino.x, this.destino.z);
+      this.losango(c, dx, dy, 14 * dpr);
+    }
     const [px, py] = tela(s.x, s.z);
     this.seta(c, px, py, Math.PI - s.yaw, 11 * dpr);
+    // escala
+    c.fillStyle = 'rgba(255,255,255,0.85)';
+    c.font = `600 ${Math.round(12 * dpr)}px system-ui, sans-serif`;
+    c.textAlign = 'left';
+    const m100 = (100 / this.vista.mpp) * dpr;
+    c.fillRect(20 * dpr, h - 30 * dpr, m100, 3 * dpr);
+    c.fillText('100 m', 20 * dpr, h - 38 * dpr);
   }
 }

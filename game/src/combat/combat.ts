@@ -169,7 +169,7 @@ export class Combat {
    */
   fire(origin: THREE.Vector3, dir: THREE.Vector3, def: WeaponDef, autor: Autor, ignore: Collider | null, self: Target | null, muzzle?: THREE.Vector3): ShotResult[] {
     const out: ShotResult[] = [];
-    if (def.id === 'soco') return this.punch(origin, dir, def, autor, self);
+    if (def.corpoACorpo) return this.punch(origin, dir, def, autor, self);
     if (muzzle) this.fx.flash(muzzle);
     for (let k = 0; k < def.projeteis; k++) {
       const d = this.tmpDir.copy(dir);

@@ -17,7 +17,7 @@ npm run dev
 
 Abra o endereço que aparecer (normalmente http://localhost:5173).
 
-**Controles:** clique na tela para controlar a câmera com o mouse · WASD andar ou dirigir · Shift correr · Espaço pular (a pé) ou freio de mão (no carro) · F entrar e sair do carro, das lojas e dos bancos (perto de um carro do trânsito, F rouba o carro; no banco, segure F no cofre) · botão direito mirar · botão esquerdo atirar · R recarregar (a pé) ou desvirar o carro · 1–4, Q ou a roda do mouse trocam de arma · M abre o mapa · Esc pausa.
+**Controles:** clique na tela para controlar a câmera com o mouse · WASD andar ou dirigir · Shift correr · Espaço pular (a pé) ou freio de mão (no carro) · F entrar e sair do carro, das lojas e dos bancos (perto de um carro do trânsito, F rouba o carro; no banco, segure F no cofre) · botão direito mirar · botão esquerdo atirar · R recarregar (a pé) ou desvirar o carro · 1–8, Q ou a roda do mouse trocam de arma · M abre o mapa (arraste para mover, roda para zoom, clique esquerdo marca o destino do GPS, clique direito apaga) · Esc pausa.
 
 O jogo salva sozinho no navegador a cada 20 segundos quando você não está sendo procurado. Para começar do zero, use "Novo jogo" na pausa ou abra o endereço com `?novo`.
 
@@ -67,5 +67,6 @@ docs/            decisões do projeto
 - [x] Fase 3: tráfego e pedestres (carros seguem as ruas, pedestres nas calçadas, atropelar, bater e roubar carros)
 - [x] Fase 4: armas (soco, pistola, escopeta, fuzil), estrelas de procurado, polícia que persegue, atira e prende, assaltos a lojas e bancos com cofre (loja de armas, oficina e esconderijo ficam para depois)
 - [x] Fase 5 (versão 1.0): minimapa e mapa grande, salvamento automático, pausa, sons, protagonista novo, Praça das Flores com coreto e canteiros, postes nas calçadas e o pórtico na rodovia
+- [x] Ajustes depois da 1.0: dá para entrar no cofre do banco e assaltar os caixas mirando neles; GPS no mapa grande (arrastar, zoom, marcar destino e rota roxa); carros novos (picape, SUV, perua, clássico); armas novas (faca, revólver, submetralhadora, rifle de precisão com zoom) e armas, vida e colete espalhados pela cidade
 
 Dados do mapa © colaboradores do OpenStreetMap, licença ODbL. Relevo: Copernicus DEM GLO-30 © ESA. Origem dos modelos 3D em [docs/creditos.md](docs/creditos.md).

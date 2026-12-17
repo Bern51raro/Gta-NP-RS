@@ -122,4 +122,69 @@ export const VIATURA: VehicleSpec = {
   velocidadeMaxima: 55, // ~200 km/h
 };
 
-export const VEHICLE_SPECS = [HATCH, SEDAN, ESPORTIVO, VIATURA];
+/** Picape cabine dupla: pesada, tração integral, sobe qualquer ladeira. */
+export const PICAPE: VehicleSpec = {
+  ...HATCH,
+  id: 'picape',
+  nome: 'Picape',
+  modelo: 'models/vehicles/picape.glb',
+  massa: 1900,
+  caixa: [0.93, 0.42, 2.6],
+  alturaCaixa: 0.85,
+  centroDeMassaY: 0.55,
+  raioRoda: 0.38,
+  suspensaoRepouso: 0.36,
+  suspensaoCurso: 0.28,
+  rigidezSuspensao: 30,
+  forcaMotor: 3600,
+  tracao: 'integral',
+  forcaFreio: 60,
+  estercoMaximo: 0.55,
+  velocidadeMaxima: 45,
+};
+
+/** SUV alto. */
+export const SUV: VehicleSpec = {
+  ...PICAPE,
+  id: 'suv',
+  nome: 'SUV',
+  modelo: 'models/vehicles/suv.glb',
+  massa: 1750,
+  caixa: [0.92, 0.45, 2.3],
+  raioRoda: 0.36,
+  forcaMotor: 3500,
+  velocidadeMaxima: 48,
+};
+
+/** Perua de passageiros antiga: lenta e balança nas curvas. */
+export const VAN: VehicleSpec = {
+  ...HATCH,
+  id: 'van',
+  nome: 'Perua',
+  modelo: 'models/vehicles/van.glb',
+  massa: 1300,
+  caixa: [0.88, 0.55, 2.15],
+  alturaCaixa: 0.95,
+  centroDeMassaY: 0.65,
+  raioRoda: 0.32,
+  forcaMotor: 2200,
+  tracao: 'traseira',
+  aderenciaLateral: 0.9,
+  velocidadeMaxima: 33,
+};
+
+/** Clássico arredondado, motor atrás. */
+export const CLASSICO: VehicleSpec = {
+  ...HATCH,
+  id: 'classico',
+  nome: 'Clássico',
+  modelo: 'models/vehicles/classico.glb',
+  massa: 820,
+  caixa: [0.75, 0.4, 2.0],
+  raioRoda: 0.31,
+  forcaMotor: 1900,
+  tracao: 'traseira',
+  velocidadeMaxima: 36,
+};
+
+export const VEHICLE_SPECS = [HATCH, SEDAN, ESPORTIVO, VIATURA, PICAPE, SUV, VAN, CLASSICO];

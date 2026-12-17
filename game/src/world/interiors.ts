@@ -105,6 +105,8 @@ export interface InteriorContext {
   interagir: boolean;
   segurando: boolean;
   tempo: number;
+  /** Tem arma de fogo na mão */
+  armado: boolean;
 }
 
 export interface InteriorEvents {
@@ -410,7 +412,8 @@ export class Interiors {
     if (ctx.mira) {
       for (const c of this.clerks) {
         if (!c.vivo) continue;
-        const t = rayCapsule(ctx.mira.origem, ctx.mira.dir, c.pos, c.altura, c.raio + 0.15, 14);
+        // mira "generosa": basta apontar perto do caixa (o vidro e o balcão atrapalham)
+        const t = rayCapsule(ctx.mira.origem, ctx.mira.dir, c.pos, c.altura + 0.3, c.raio + 0.7, 18);
         if (t !== null) {
           mirandoAtendente = true;
           c.rendido = 1;
@@ -429,16 +432,15 @@ export class Interiors {
         this.alarme();
       }
     } else if (this.assalto === 'rendendo') {
+      // tirou a mira: o medo passa devagar (sem disparar o alarme)
       this.semMirar += dt;
-      if (this.semMirar > 1.5) {
-        // baixou a arma antes da hora: o caixa aperta o alarme
-        this.assalto = 'alarme';
-        this.alarme();
-      }
+      this.intimidacao = Math.max(0, this.intimidacao - dt * 0.15);
+      if (this.semMirar > 6 && this.intimidacao <= 0) this.assalto = 'nenhum';
     }
-    if (this.assalto === 'rendendo') this.prompt = 'Continue mirando no caixa…';
+    if (this.assalto === 'rendendo') this.prompt = this.semMirar > 0.3 ? 'Mire de novo no caixa!' : 'Continue mirando no caixa…';
+    else if (this.assalto === 'pago' && this.pickups.length) this.prompt = 'Pegue o dinheiro no balcão!';
     else if (this.assalto === 'nenhum' && l.fechadoAte > ctx.tempo) this.prompt = 'Já foi assaltado. Volte mais tarde.';
-    else if (this.assalto === 'nenhum' && !ctx.mira && this.clerks.length) this.prompt = 'Mire no caixa com uma arma para assaltar';
+    else if (this.assalto === 'nenhum' && !ctx.mira && this.clerks.length) this.prompt = ctx.armado ? 'Mire no caixa (botão direito) para assaltar' : 'Você precisa de uma arma para assaltar';
 
     // cofre do banco
     if (l.tipo === 'banco' && it.cofre && (this.assalto === 'pago' || this.assalto === 'alarme') && !this.cofreAberto) {

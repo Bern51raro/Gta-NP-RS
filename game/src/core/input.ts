@@ -19,6 +19,10 @@ export type Action =
   | 'arma2'
   | 'arma3'
   | 'arma4'
+  | 'arma5'
+  | 'arma6'
+  | 'arma7'
+  | 'arma8'
   | 'proximaArma'
   | 'armaAnterior'
   | 'mapa';
@@ -42,6 +46,10 @@ const KEYMAP: Record<string, Action> = {
   Digit2: 'arma2',
   Digit3: 'arma3',
   Digit4: 'arma4',
+  Digit5: 'arma5',
+  Digit6: 'arma6',
+  Digit7: 'arma7',
+  Digit8: 'arma8',
   KeyQ: 'armaAnterior',
   KeyM: 'mapa',
 };

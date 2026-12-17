@@ -244,7 +244,10 @@ def banco():
     p.append(H.box("cofre_parede_frente_b", (vx1 - vx0 - 4.1, 0.4, Hh), (vx0 + 4.1 + (vx1 - vx0 - 4.1) / 2, vy0, Hh / 2), parede))
     p.append(H.box("cofre_verga", (2.2, 0.4, Hh - 2.3), (vx0 + 3.0, vy0, 2.3 + (Hh - 2.3) / 2), parede))
     p.append(H.box("cofre_parede_lado", (0.3, D / 2 - vy0, Hh), (vx0 - 0.15, vy0 + (D / 2 - vy0) / 2, Hh / 2), parede))
-    p.append(H.box("cofre_moldura", (2.4, 0.5, 2.5), (vx0 + 3.0, vy0 - 0.05, 1.25), cofre))
+    # moldura de aço em volta da passagem (vão livre de 1,7 x 2,05 m para entrar no cofre)
+    for x in (vx0 + 1.9 + 0.125, vx0 + 4.1 - 0.125):
+        p.append(H.box("cofre_batente", (0.25, 0.5, 2.3), (x, vy0 - 0.05, 1.15), cofre))
+    p.append(H.box("cofre_moldura_topo", (2.2, 0.5, 0.25), (vx0 + 3.0, vy0 - 0.05, 2.175), cofre))
     for k in range(4):
         y = vy0 + 0.6 + k * 0.6
         p.append(H.box("estante", (0.5, 0.5, 2.0), (vx1 - 0.5, y, 1.0), quadro))

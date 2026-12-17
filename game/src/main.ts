@@ -11,14 +11,16 @@ import { CityKit } from './world/buildingKit';
 import { roadSpotsNear } from './world/spawn';
 import { placeLandmarks, planLandmarks } from './world/landmarks';
 import { placeDecorations } from './world/decorations';
+import { Pickups } from './world/pickups';
 import { Player } from './player/player';
 import { CharacterModel } from './player/characterModel';
 import { IN_CAR, ON_FOOT, ThirdPersonCamera, type CameraProfile } from './player/thirdPersonCamera';
 import { Vehicle } from './vehicles/vehicle';
-import { ESPORTIVO, HATCH, SEDAN } from './vehicles/specs';
+import { CLASSICO, ESPORTIVO, HATCH, PICAPE, SEDAN, SUV, VAN } from './vehicles/specs';
 import { NEUTRO, type DriveInput } from './vehicles/vehiclePhysics';
 import { Hud } from './ui/hud';
 import { RoadGraph, ruaDeCarro, ruaDePedestre } from './ai/roadGraph';
+import { findPath } from './ai/aiDriver';
 import { TrafficSystem, type TrafficCar, type Obstacle } from './ai/traffic';
 import { PedestrianSystem, type Threat } from './ai/pedestrians';
 import { Combat, rayCapsule, type Target } from './combat/combat';
@@ -57,6 +59,9 @@ async function main() {
   let police: PoliceSystem | null = null;
   let interiors: Interiors | null = null;
   let minimap: Minimap | null = null;
+  /** Grafo das ruas (mão dupla) usado pelo GPS */
+  let gpsGraph: RoadGraph | null = null;
+  let pickups: Pickups | null = null;
   let heightAt = (_x: number, _z: number) => 0;
   /** Ponto na calçada mais perto (para voltar do hospital ou da delegacia). */
   let naCalcada = (x: number, z: number) => new THREE.Vector3(x, heightAt(x, z), z);
@@ -97,6 +102,8 @@ async function main() {
     if (!new URLSearchParams(location.search).has('semtransito')) {
       const ruas = RoadGraph.fromCity(city, { incluir: ruaDeCarro, maoUnica: true });
       const calcadas = RoadGraph.fromCity(city, { incluir: ruaDePedestre, maoUnica: false });
+      pickups = new Pickups(gfx.scene);
+      await pickups.load(calcadas, praca);
       naCalcada = (x, z) => {
         const n = calcadas.nearest(x, z, 150);
         if (!n) return new THREE.Vector3(x, heightAt(x, z), z);
@@ -107,6 +114,7 @@ async function main() {
       traffic = new TrafficSystem(physics, gfx.scene, ruas);
       peds = new PedestrianSystem(gfx.scene, calcadas, (x, z) => built.grid.sample(x, z));
       const ruasPolicia = RoadGraph.fromCity(city, { incluir: ruaDeCarro, maoUnica: false });
+      gpsGraph = ruasPolicia;
       await PoliceSystem.preload();
       police = new PoliceSystem(physics, gfx.scene, ruasPolicia, combat, wanted);
       console.info(`Trânsito: ${ruas.edges.length} trechos de rua, ${calcadas.edges.length} de calçada`);
@@ -127,17 +135,21 @@ async function main() {
     });
     await interiors.load(city, RoadGraph.fromCity(city, { incluir: ruaDeCarro, maoUnica: false }));
     minimap = new Minimap(city);
+    minimap.onDestino = () => {
+      recalcular = 0;
+    };
     minimap.icones = [
       ...interiors.locais.map((l) => ({ x: l.porta.x, z: l.porta.z, tipo: l.tipo, nome: l.nome })),
       ...city.pois.filter((p) => p.tipo === 'hospital' || p.tipo === 'policia').map((p) => ({ x: p.x, z: p.z, tipo: p.tipo as 'hospital' | 'policia', nome: p.nome })),
       ...city.marcos.map((m) => ({ x: m.x, z: m.z, tipo: 'marco' as const, nome: m.nome })),
+      ...(pickups?.lista ?? []).map((p) => ({ x: p.pos.x, z: p.pos.z, tipo: 'arma' as const, nome: '' })),
     ];
     console.info(`Cidade: ${built.stats.ruas} ruas, ${built.stats.predios} prédios (${kit?.predios ?? 0} com modelo do kit), ${built.stats.arvores} árvores`);
   }
 
   // Carros populares nas ruas; o esportivo fica como o "carro raro" da praça
   const carColors = [0xb8bcc2, 0x7a1e22, 0x1d3f8f, 0xe8e8e8, 0x2b2b2b, 0x3f6b4a];
-  const carSpecs = [HATCH, SEDAN, ESPORTIVO, HATCH, SEDAN, HATCH];
+  const carSpecs = [HATCH, PICAPE, ESPORTIVO, SUV, SEDAN, CLASSICO, VAN, HATCH];
   const [character, weapon, ...cars] = await Promise.all([
     CharacterModel.load(),
     PlayerWeapon.create(gfx.scene),
@@ -200,7 +212,7 @@ async function main() {
       peds?.panic(e.x, e.z, 30);
       return;
     }
-    if (ultimaArma === 'soco') return;
+    if (ARMAS[ultimaArma].corpoACorpo) return;
     peds?.panic(e.x, e.z, 45);
     // alguém ouviu? (pedestres ou policiais por perto)
     const perto = (p: THREE.Vector3, r: number) => Math.hypot(p.x - e.x, p.z - e.z) < r;
@@ -209,10 +221,12 @@ async function main() {
   });
   events.on('pessoa_ferida', (e) => {
     peds?.panic(e.x, e.z, 30);
+    // policial morto deixa a arma no chão
+    if (e.tipo === 'policial' && e.morreu) pickups?.drop(new THREE.Vector3(e.x, e.y, e.z), Math.random() < 0.3 ? 'escopeta' : 'pistola', 12);
     if (e.autor !== 'jogador') return;
     if (e.tipo === 'policial') commit(e.morreu ? 'matar_policial' : 'ferir_policial');
     else if (e.morreu) commit('matar_civil');
-    else commit(ultimaArma === 'soco' ? 'agressao' : 'ferir_civil');
+    else commit(ARMAS[ultimaArma].corpoACorpo ? 'agressao' : 'ferir_civil');
   });
   events.on('pedestre_atropelado', () => commit('atropelamento'));
   events.on('carro_roubado', () => commit('roubo_carro'));
@@ -245,7 +259,7 @@ async function main() {
     if (travado) {
       jaTravou = true;
       setPausa(false);
-    } else if (jaTravou) setPausa(true);
+    } else if (jaTravou && !mapaAberto) setPausa(true);
   });
   document.getElementById('pausa-continuar')!.addEventListener('click', () => {
     setPausa(false);
@@ -406,6 +420,58 @@ async function main() {
   });
 
   let mapaAberto = false;
+  const abrirMapa = (abrir: boolean) => {
+    if (!minimap || abrir === mapaAberto || pausado) return;
+    mapaAberto = abrir;
+    if (abrir) {
+      if (document.pointerLockElement) document.exitPointerLock();
+    } else if (jaTravou) canvas.requestPointerLock?.();
+  };
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'KeyM' && !e.repeat) abrirMapa(!mapaAberto);
+    else if (e.code === 'Escape' && mapaAberto) abrirMapa(false);
+  });
+
+  // ---------- GPS: caminho pelas ruas até o destino marcado no mapa ----------
+  let rota: number[] | null = null;
+  let recalcular = 0;
+  const calcRota = () => {
+    const d = minimap?.destino;
+    const g = gpsGraph;
+    if (!d || !g) {
+      rota = null;
+      return;
+    }
+    const o = interiors?.atual?.porta ?? playerPos;
+    if (Math.hypot(d.x - o.x, d.z - o.z) < 18) {
+      minimap!.marcar(null);
+      hud.show('Você chegou', '', '#ffd23a', 2);
+      rota = null;
+      return;
+    }
+    const yaw = driving ? driving.yaw : undefined;
+    const a = g.nearest(o.x, o.z, 200, yaw);
+    const b = g.nearest(d.x, d.z, 400);
+    if (!a || !b) {
+      rota = [o.x, o.z, d.x, d.z];
+      return;
+    }
+    const ea = g.edges[a.edge], eb = g.edges[b.edge];
+    const path = a.edge === b.edge && b.s >= a.s ? [] : findPath(g, ea.para, eb.de, 30000);
+    const pts: number[] = [o.x, o.z];
+    if (a.edge === b.edge && b.s >= a.s) {
+      for (let j = 0; j < ea.acum.length; j++) if (ea.acum[j] > a.s && ea.acum[j] < b.s) pts.push(ea.pts[j * 3], ea.pts[j * 3 + 2]);
+    } else {
+      for (let j = 0; j < ea.acum.length; j++) if (ea.acum[j] > a.s) pts.push(ea.pts[j * 3], ea.pts[j * 3 + 2]);
+      for (const e of path ?? []) {
+        const p = g.edges[e].pts;
+        for (let j = 3; j < p.length; j += 3) pts.push(p[j], p[j + 2]);
+      }
+      for (let j = 0; j < eb.acum.length; j++) if (eb.acum[j] <= b.s) pts.push(eb.pts[j * 3], eb.pts[j * 3 + 2]);
+    }
+    pts.push(d.x, d.z);
+    rota = pts;
+  };
   const blips: Blip[] = [];
 
   // ---------- mira e tiro ----------
@@ -440,7 +506,8 @@ async function main() {
       player.setAim(null);
       return;
     }
-    for (let i = 0; i < 4; i++) if (input.wasPressed(`arma${i + 1}` as 'arma1')) inventory.select(ORDEM[i]);
+    // 1 a 8 escolhem a arma pela ordem (1 soco, 2 faca, 3 pistola…)
+    for (let i = 0; i < 8; i++) if (input.wasPressed(`arma${i + 1}` as 'arma1')) inventory.select(ORDEM[i]);
     if (input.wasPressed('armaAnterior')) inventory.cycle(-1);
     if (input.wasPressed('proximaArma')) inventory.cycle(1);
     if (input.wasPressed('resetar')) inventory.reload();
@@ -449,16 +516,16 @@ async function main() {
     const def = inventory.def;
     const quer = def.automatica ? input.isDown('atirar') : input.wasPressed('atirar');
     const segurandoMira = input.isDown('mirar');
-    if (quer && def.id !== 'soco') poseTiro = 0.6;
-    mirando = def.id !== 'soco' && (segurandoMira || poseTiro > 0);
-    cam.setProfile(segurandoMira && def.id !== 'soco' ? AIM : ON_FOOT);
+    if (quer && !def.corpoACorpo) poseTiro = 0.6;
+    mirando = !def.corpoACorpo && (segurandoMira || poseTiro > 0);
+    cam.setProfile(segurandoMira && !def.corpoACorpo ? (def.fovMira ? { ...AIM, fov: def.fovMira, distance: 1.4 } : AIM) : ON_FOOT);
     player.aimYaw = mirando ? Math.atan2(aimDir.x, aimDir.z) : null;
     player.setAim(mirando ? aimDir : null);
 
     if (quer && inventory.tryFire()) {
       ultimaArma = def.id;
       peito.copy(player.position).setY(player.position.y + 1.45);
-      if (def.id === 'soco') {
+      if (def.corpoACorpo) {
         const f = player.facingYaw;
         tiroDir.set(Math.sin(f), 0, Math.cos(f));
         combat.fire(peito, tiroDir, def, 'jogador', player.collider, playerTarget);
@@ -509,8 +576,9 @@ async function main() {
     for (const a of d.armas) {
       if (!(a.id in ARMAS)) continue;
       inventory.give(a.id as WeaponId, 0);
-      inventory.pente[a.id] = a.pente;
-      inventory.reserva[a.id] = a.reserva;
+      if (ARMAS[a.id as WeaponId].corpoACorpo) continue;
+      inventory.pente[a.id] = a.pente ?? 0;
+      inventory.reserva[a.id] = a.reserva ?? 0;
     }
     inventory.select(d.arma);
     tempo = d.tempoDeJogo;
@@ -544,6 +612,12 @@ async function main() {
     playerTarget,
     salvar,
     sound,
+    get pickups() {
+      return pickups;
+    },
+    get minimap() {
+      return minimap;
+    },
     get traffic() {
       return traffic;
     },
@@ -571,7 +645,19 @@ async function main() {
         return;
       }
       tempo += dt;
-      if (input.wasPressed('mapa')) mapaAberto = !mapaAberto;
+      recalcular -= dt;
+      if (recalcular <= 0) {
+        recalcular = 1.2;
+        calcRota();
+      }
+      if (mapaAberto) {
+        // mapa aberto: o jogo espera; WASD move o mapa
+        const mx = (input.isDown('direita') ? 1 : 0) - (input.isDown('esquerda') ? 1 : 0);
+        const mz = (input.isDown('tras') ? 1 : 0) - (input.isDown('frente') ? 1 : 0);
+        if (mx || mz) minimap?.moverVista(mx * 8, mz * 8);
+        input.endStep();
+        return;
+      }
       cam.addMouse(m.dx, m.dy);
       proximoSave -= dt;
       if (proximoSave <= 0) {
@@ -596,10 +682,11 @@ async function main() {
         const ganho = interiors.fixedUpdate(dt, {
           pos: player.position,
           aPe: player.active,
-          mira: mirando && inventory.atual !== 'soco' ? { origem: gfx.camera.position.clone(), dir: aimDir.clone() } : null,
+          mira: mirando && !ARMAS[inventory.atual].corpoACorpo ? { origem: gfx.camera.position.clone(), dir: aimDir.clone() } : null,
           interagir: input.wasPressed('entrar'),
           segurando: input.isDown('entrar'),
           tempo,
+          armado: !ARMAS[inventory.atual].corpoACorpo,
         });
         void ganho; // o dinheiro chega pelo evento 'dinheiro'
         usouF = interiors.atual !== lojaAntes || (interiors.dentro && input.isDown('entrar'));
@@ -637,6 +724,21 @@ async function main() {
         });
       }
       wanted.update(dt, focus, police?.visto ?? false);
+      // pegar armas, coletes e kits de vida
+      if (pickups) {
+        const pegos = pickups.update(dt, vivo && !interiors?.dentro ? playerPos : null, (t) => (t === 'vida' ? stats.vida < 100 : t === 'colete' ? stats.colete < 100 : true));
+        for (const { tipo, qtd } of pegos) {
+          if (tipo === 'vida') stats.vida = Math.min(100, stats.vida + qtd);
+          else if (tipo === 'colete') stats.colete = Math.min(100, stats.colete + qtd);
+          else {
+            const nova = !inventory.possui.has(tipo);
+            inventory.give(tipo, qtd);
+            if (nova && !driving) inventory.select(tipo);
+          }
+          hud.show(pickups.nome(tipo), tipo === 'vida' || tipo === 'colete' ? `+${qtd}` : qtd ? `+${qtd} balas` : '', '#fff', 1.8);
+          sound.dinheiro();
+        }
+      }
       physics.step(dt);
       for (const car of cars) car.afterPhysics();
       police?.afterPhysics();
@@ -678,6 +780,7 @@ async function main() {
           policia: blips,
           busca: wanted.estrelas > 0 && !(police?.visto ?? false) ? { x: wanted.ultimaVista.x, z: wanted.ultimaVista.z, r: wanted.raioBusca } : null,
           grande: mapaAberto,
+          rota,
         });
       }
       // som: motor com marchas, sirene da viatura mais perto, alarme
@@ -718,7 +821,7 @@ async function main() {
         vida: stats.vida,
         colete: stats.colete,
         arma: def.nome,
-        municao: def.id === 'soco' ? '' : inventory.recarregandoAgora ? 'recarregando…' : `${inventory.pente[def.id]} / ${inventory.reserva[def.id]}`,
+        municao: def.corpoACorpo ? '' : inventory.recarregandoAgora ? 'recarregando…' : `${inventory.pente[def.id]} / ${inventory.reserva[def.id]}`,
         mirando: mirando && input.isDown('mirar'),
         assalto: interiors?.progresso ?? -1,
         noCarro: !!driving,

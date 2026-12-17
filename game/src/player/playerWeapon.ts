@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { loadGLTF } from '../core/assets';
-import { ARMAS, type WeaponId } from '../combat/weapons';
+import { ARMAS, ORDEM, type WeaponId } from '../combat/weapons';
 
 /**
  * A arma na mão do jogador. Não fica presa ao osso: a cada quadro vai para
@@ -14,7 +14,7 @@ export class PlayerWeapon {
 
   static async create(scene: THREE.Scene): Promise<PlayerWeapon> {
     const w = new PlayerWeapon();
-    for (const id of ['pistola', 'escopeta', 'fuzil'] as WeaponId[]) {
+    for (const id of ORDEM.filter((w) => ARMAS[w].modelo)) {
       const g = (await loadGLTF(ARMAS[id].modelo!)).scene.clone(true);
       g.traverse((o) => ((o as THREE.Mesh).isMesh ? (o.castShadow = true) : null));
       g.visible = false;
@@ -35,7 +35,7 @@ export class PlayerWeapon {
 
   /** Coloca a arma na mão, apontando para `dir` (ou caída para frente). */
   update(mao: THREE.Vector3, facingYaw: number, dir: THREE.Vector3 | null, visivel: boolean): void {
-    this.object.visible = visivel && this.atual !== 'soco';
+    this.object.visible = visivel && !!ARMAS[this.atual].modelo;
     if (!this.object.visible) return;
     this.object.position.copy(mao);
     const d = dir ?? new THREE.Vector3(Math.sin(facingYaw) * 0.5, -0.86, Math.cos(facingYaw) * 0.5);

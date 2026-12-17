@@ -3,7 +3,16 @@ import type { Collider, RigidBody } from '@dimforge/rapier3d-compat';
 import type { Physics } from '../physics/physics';
 import { events } from '../core/events';
 import { loadCarModel, type CarModel } from '../vehicles/carModel';
-import { HATCH, SEDAN, ESPORTIVO, type VehicleSpec } from '../vehicles/specs';
+import { HATCH, SEDAN, ESPORTIVO, PICAPE, SUV, VAN, CLASSICO, type VehicleSpec } from '../vehicles/specs';
+
+/** Frota do trânsito: [modelo, peso no sorteio] */
+const FROTA: [VehicleSpec, number][] = [[HATCH, 30], [SEDAN, 22], [PICAPE, 14], [SUV, 12], [VAN, 7], [CLASSICO, 8], [ESPORTIVO, 4]];
+const FROTA_TOTAL = FROTA.reduce((a, [, w]) => a + w, 0);
+function sortearModelo(r: number): VehicleSpec {
+  let x = r * FROTA_TOTAL;
+  for (const [s, w] of FROTA) if ((x -= w) < 0) return s;
+  return HATCH;
+}
 import type { EdgeSample, RoadGraph } from './roadGraph';
 import { Route } from './route';
 
@@ -273,7 +282,7 @@ export class TrafficSystem {
   private rnd = () => ((this.seed = (this.seed * 16807) % 2147483647) / 2147483647);
 
   static async preload(): Promise<void> {
-    await Promise.all([HATCH, SEDAN, ESPORTIVO].map((s) => loadCarModel(s, 0xffffff)));
+    await Promise.all(FROTA.map(([s]) => loadCarModel(s, 0xffffff)));
   }
 
   private async spawn(focus: THREE.Vector3, minDist: number): Promise<void> {
@@ -290,7 +299,7 @@ export class TrafficSystem {
       if (d < minDist || d > this.opt.raio) continue;
       if (this.cars.some((c) => Math.hypot(c.x.x - this.tmp.x, c.x.z - this.tmp.z) < 14)) continue;
       const r = this.rnd();
-      const spec = r < 0.5 ? HATCH : r < 0.93 ? SEDAN : ESPORTIVO;
+      const spec = sortearModelo(r);
       const color = CORES[Math.floor(this.rnd() * CORES.length)];
       this.pendentes++;
       try {
